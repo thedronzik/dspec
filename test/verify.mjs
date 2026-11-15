@@ -11,8 +11,15 @@ import path from 'node:path'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { createSpec, deriveStage, listSpecs, matchSpec } from '../lib/state.js'
-import { artifactsHash, parseArgs } from '../lib/index.js'
-import { contextSectionText, machineChecks, nextStep, stageOf } from '../lib/router.js'
+import {
+  approvalIsStale,
+  artifactsHash,
+  invalidateStaleApproval,
+  nextCrId,
+  parseArgs,
+} from '../lib/index.js'
+import { checksFor, contextSectionText, machineChecks, nextStep, stageOf } from '../lib/router.js'
+import { checkReport, checkSpec, checkTasks, parseSlices, progress } from '../lib/checks.js'
 
 let passed = 0
 const failures = []
@@ -188,6 +195,228 @@ await test('stageOf: tech → planned, tasks → sliced', async () => {
   assert.equal(await stageOf(spec.specDir, {}), 'planned')
   await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n')
   assert.equal(await stageOf(spec.specDir, {}), 'sliced')
+})
+
+// --- M2: механические проверки, прогресс, CR и сброс одобрения ---
+
+const GOOD_TASKS = [
+  '- [x] **Slice 1: схема и миграция [FR-001,FR-002]**',
+  '  - [x] T-001 — миграция таблицы [Agent: coder]',
+  '  - [x] T-002 — тест чтения [Agent: reviewer]',
+  '- [ ] **Slice 2: экспорт CSV [FR-003]**',
+  '  - [ ] T-003 — генератор CSV [Agent: coder]',
+  '  - [ ] T-004 — тест экспорта [Agent: reviewer]',
+].join('\n')
+
+const GOOD_SPEC = [
+  '# Functional Specification: Экспорт',
+  '',
+  '### FR-001 — Миграция',
+  '- [ ] AC-001 — When запущена миграция, then таблица создана.',
+  '',
+  '### FR-002 — Чтение',
+  '- [ ] AC-002 — When открыт список, then строки видны.',
+  '',
+  '### FR-003 — Экспорт',
+  '- [ ] AC-003 — When нажата кнопка, then файл сохранён.',
+].join('\n')
+
+await test('parseSlices: слайсы, FR, задачи и [x]', () => {
+  const { slices } = parseSlices(GOOD_TASKS)
+  assert.equal(slices.length, 2)
+  assert.equal(slices[0].title, 'схема и миграция')
+  assert.deepEqual(slices[0].frs, ['FR-001', 'FR-002'])
+  assert.deepEqual(slices[0].tasks[0], {
+    id: 'T-001',
+    title: 'миграция таблицы',
+    agent: 'coder',
+    done: true,
+  })
+  assert.equal(slices[1].tasks[0].done, false)
+  assert.equal(slices[1].tasks[1].agent, 'reviewer')
+})
+
+await test('parseSlices: пустой и кривой вход не бросает', () => {
+  assert.deepEqual(parseSlices(''), { slices: [] })
+  assert.deepEqual(parseSlices(undefined), { slices: [] })
+  assert.deepEqual(parseSlices('- задач нет'), { slices: [] })
+})
+
+await test('checkSpec: шаблон не проходит', async () => {
+  const template = await readFile(new URL('../templates/functional-spec.md', import.meta.url), 'utf8')
+  const checks = checkSpec(template)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /заполнен шаблон/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkSpec: реальная спека проходит', async () => {
+  const real = await readFile(
+    new URL('../examples/cases/01-hello-spec/expected/functional-spec.md', import.meta.url),
+    'utf8',
+  )
+  assert.deepEqual(checkSpec(real), { ok: true, problems: [] })
+})
+
+await test('checkSpec: FR без AC и AC без When/then', () => {
+  const checks = checkSpec([
+    '# Спека',
+    '### FR-001 — Есть критерий',
+    'AC-001 — When да, then нет.',
+    '### FR-002 — Без критерия',
+    '### FR-003 — Кривой критерий',
+    'AC-003 — без формы.',
+  ].join('\n'))
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /FR-002/.test(problem)), checks.problems.join('; '))
+  assert.ok(checks.problems.some((problem) => /AC-003/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkSpec: пустой вход — проблемы, не исключение', () => {
+  const checks = checkSpec('')
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.length > 0)
+})
+
+await test('checkTasks: согласованные задачи проходят', () => {
+  assert.deepEqual(checkTasks(GOOD_TASKS, GOOD_SPEC), { ok: true, problems: [] })
+})
+
+await test('checkTasks: FR не покрыт слайсом', () => {
+  const spec = `${GOOD_SPEC}\n### FR-004 — Лимит\nAC-004 — When много, then предупреждение.`
+  const checks = checkTasks(GOOD_TASKS, spec)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /FR-004/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkTasks: нет тест-задачи и нет Agent', () => {
+  const tasks = [
+    '- [ ] **Slice 1: схема [FR-001]**',
+    '  - [ ] T-001 — миграция',
+    '- [ ] **Slice 2: экспорт [FR-002]**',
+    '  - [ ] T-002 — генератор [Agent: coder]',
+    '  - [ ] T-003 — тест экспорта [Agent: reviewer]',
+  ].join('\n')
+  const spec = [
+    '### FR-001 — Схема',
+    'AC-001 — When да, then нет.',
+    '### FR-002 — Экспорт',
+    'AC-002 — When да, then нет.',
+  ].join('\n')
+  const checks = checkTasks(tasks, spec)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /T-001/.test(problem) && /Agent/.test(problem)), checks.problems.join('; '))
+  assert.ok(checks.problems.some((problem) => /без тест-задачи/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkTasks: слайс без задач', () => {
+  const tasks = `${GOOD_TASKS}\n- [ ] **Slice 3: пусто [FR-003]**`
+  const checks = checkTasks(tasks, GOOD_SPEC)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /без задач/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkReport: PASS с доказательством и FAIL с описанием проходят', () => {
+  const report = [
+    '# Verification Report',
+    '| FR | AC | Проверка | Доказательство | Статус |',
+    '|----|----|----------|----------------|--------|',
+    '| FR-001 | AC-001 | тест | `pnpm test`, вывод OK | PASS |',
+    '| FR-002 | AC-002 | тест | падает: ожидали 2, получили 3 | FAIL |',
+  ].join('\n')
+  assert.deepEqual(checkReport(report), { ok: true, problems: [] })
+})
+
+await test('checkReport: PASS без доказательства и FAIL без описания', () => {
+  const report = [
+    '| FR | AC | Проверка | Доказательство | Статус |',
+    '|----|----|----------|----------------|--------|',
+    '| FR-001 | AC-001 | тест | | PASS |',
+    '| FR-002 | AC-002 | тест | | FAIL |',
+  ].join('\n')
+  const checks = checkReport(report)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /AC-001: PASS без доказательства/.test(problem)), checks.problems.join('; '))
+  assert.ok(checks.problems.some((problem) => /AC-002: FAIL без описания/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkReport: нет таблицы AC-статусов', () => {
+  const checks = checkReport('# Отчёт\n\nВсё хорошо, PASS.')
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /таблицы AC-статусов/.test(problem)), checks.problems.join('; '))
+})
+
+await test('progress: слайсы, задачи и текущая задача', () => {
+  assert.deepEqual(progress(GOOD_TASKS), {
+    slicesDone: 1,
+    slicesTotal: 2,
+    tasksDone: 2,
+    tasksTotal: 4,
+    currentTask: 'T-003',
+  })
+  assert.deepEqual(progress(''), {
+    slicesDone: 0,
+    slicesTotal: 0,
+    tasksDone: 0,
+    tasksTotal: 0,
+    currentTask: null,
+  })
+})
+
+await test('nextCrId: нумерация по числу существующих CR', () => {
+  assert.equal(nextCrId({}), 'CR-001')
+  assert.equal(nextCrId({ cr: [{ id: 'CR-001' }] }), 'CR-002')
+  assert.equal(nextCrId({ cr: Array.from({ length: 9 }, (_, index) => ({ id: `CR-00${index + 1}` })) }), 'CR-010')
+})
+
+await test('checksFor: нет отчёта — проверка пропускается', async () => {
+  const workspace = path.join(tmp, 'ws-checksfor')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Проверки артефактов', '# {{TOPIC}}')
+  await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+  await writeFile(
+    path.join(spec.specDir, 'tasks.md'),
+    '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — миграция\n',
+  )
+  const checks = await checksFor(spec.specDir)
+  assert.equal(checks.spec.ok, true)
+  assert.equal(checks.tasks.ok, false)
+  assert.equal(checks.report.ok, true)
+  assert.equal(checks.report.skipped, true)
+})
+
+await test('одобрение: правка артефактов сбрасывает отпечаток', async () => {
+  const workspace = path.join(tmp, 'ws-stale')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Устаревшее одобрение', '# {{TOPIC}}')
+  await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+  await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
+  const tasksFile = path.join(spec.specDir, 'tasks.md')
+  await writeFile(
+    tasksFile,
+    '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n',
+  )
+
+  const hash = await artifactsHash(spec.specDir)
+  const state = { spec: spec.dir, stage: 'approved', approvalHash: hash }
+  assert.equal(await approvalIsStale(spec.specDir, state), false)
+  // Стадия approved без отпечатка — тоже устаревшее одобрение.
+  assert.equal(await approvalIsStale(spec.specDir, { stage: 'approved' }), true)
+
+  await writeFile(
+    tasksFile,
+    '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n  - [ ] T-002 — ещё [Agent: coder]\n',
+  )
+  assert.equal(await approvalIsStale(spec.specDir, state), true)
+
+  const stateFile = '.dspec/state.json'
+  assert.equal(
+    await invalidateStaleApproval({ workspace, stateFile, specDir: spec.specDir, state }),
+    true,
+  )
+  const saved = JSON.parse(await readFile(path.join(workspace, stateFile), 'utf8'))
+  assert.equal(saved.stage, 'sliced')
+  assert.equal('approvalHash' in saved, false)
+  assert.equal(await approvalIsStale(spec.specDir, saved), false)
 })
 
 await rm(tmp, { recursive: true, force: true })
