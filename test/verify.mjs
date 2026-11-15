@@ -21,6 +21,8 @@ import {
   nextCrId,
   nextStepFor,
   parseArgs,
+  parseSettingsArg,
+  settingsText,
   stageWithReport,
 } from '../lib/index.js'
 import { checksFor, contextSectionText, machineChecks, nextStep, stageOf } from '../lib/router.js'
@@ -506,6 +508,30 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
   assert.equal(await artifactsHash(spec.specDir), approved, 'прогресс реализации не должен сбрасывать одобрение')
   await writeFile(tasksFile, `${done}  - [ ] T-002 — тест [Agent: reviewer]\n`)
   assert.notEqual(await artifactsHash(spec.specDir), approved, 'правка состава задач должна сбрасывать одобрение')
+})
+
+await test('M4: buildStageMessage(go) содержит гейт и маркер', async () => {
+  const message = await buildStageMessage({ stage: 'go', specDir: '003-x', topic: 'тема', specsDir: 'context/spec' })
+  assert.match(message, /Одобряю/)
+  assert.match(message, /DSPEC_DONE: go/)
+  assert.doesNotMatch(message, /\{\{MAX_STAGES\}\}/)
+})
+
+await test('M4: parseSettingsArg', () => {
+  assert.equal(parseSettingsArg('').mode, 'show')
+  assert.equal(parseSettingsArg('review=blocking').patch.review, 'blocking')
+  assert.equal(parseSettingsArg('slicesPerRun=1').patch.slicesPerRun, 1)
+  assert.equal(parseSettingsArg('autopilot.maxStages=7').patch.autopilot.maxStages, 7)
+  assert.equal(parseSettingsArg('regressionSlice=true').patch.regressionSlice, true)
+  assert.ok(parseSettingsArg('review=bad').error !== undefined)
+  assert.ok(parseSettingsArg('unknown=1').error !== undefined)
+  assert.ok(parseSettingsArg('slicesPerRun=-1').error !== undefined)
+})
+
+await test('M4: settingsText перечисляет ключи', () => {
+  const text = settingsText({ evidence: 'required', review: 'advisory', slicesPerRun: 0, regressionSlice: false, autopilot: { maxStages: 12 } })
+  assert.match(text, /review: advisory/)
+  assert.match(text, /autopilot\.maxStages: 12/)
 })
 
 await rm(tmp, { recursive: true, force: true })
