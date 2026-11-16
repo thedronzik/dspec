@@ -25,7 +25,7 @@ import {
   settingsText,
   stageWithReport,
 } from '../lib/index.js'
-import { checksFor, contextSectionText, machineChecks, nextStep, stageOf } from '../lib/router.js'
+import { checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
 import { checkReport, checkSpec, checkTasks, parseSlices, progress } from '../lib/checks.js'
 
 let passed = 0
@@ -532,6 +532,17 @@ await test('M4: settingsText перечисляет ключи', () => {
   const text = settingsText({ evidence: 'required', review: 'advisory', slicesPerRun: 0, regressionSlice: false, autopilot: { maxStages: 12 } })
   assert.match(text, /review: advisory/)
   assert.match(text, /autopilot\.maxStages: 12/)
+})
+
+await test('M4: modelWarning', () => {
+  const rec = { provider: 'deepseek-official', model: 'deepseek-v4-pro', reasoningEffort: 'high' }
+  assert.equal(modelWarning(undefined, rec), '')
+  assert.equal(modelWarning({ provider: 'deepseek-official', model: 'deepseek-v4-pro' }, rec), '')
+  const warn = modelWarning({ provider: 'deepseek-official', model: 'deepseek-flash', reasoningEffort: 'high' }, rec)
+  assert.match(warn, /неоптимальна/)
+  assert.match(warn, /deepseek-flash/)
+  assert.match(warn, /deepseek-v4-pro/)
+  assert.match(warn, /ask_user_question/)
 })
 
 await rm(tmp, { recursive: true, force: true })
