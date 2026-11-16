@@ -20,7 +20,8 @@
    - есть отчёт → **гейт Г2** (см. ниже);
    - `completed` → стоп.
 3. Содержание этапов — как в prompts/spec.md, tech.md, tasks.md, implement.md,
-   verify.md. Делегируй через `delegate`; узкий контекст; доказательства.
+   verify.md. Делегируй через `delegate` (если есть библиотека) или `subagent`
+   с `deepseek-flash`/`off`; узкий контекст; доказательства.
 
 ## Гейты
 
