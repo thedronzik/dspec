@@ -62,10 +62,12 @@ await test('nextIndex: ширина по существующим', () => {
   assert.equal(nextIndex(['001', '189793']), '189794')
 })
 
-await test('parseArgs: тема → new, пусто → status', () => {
+await test('parseArgs: свободный текст → topic, явные команды', () => {
   assert.deepEqual(parseArgs(''), { command: 'status', rest: '' })
-  assert.deepEqual(parseArgs('экспорт отчёта'), { command: 'new', rest: 'экспорт отчёта' })
+  assert.deepEqual(parseArgs('экспорт отчёта'), { command: 'topic', rest: 'экспорт отчёта' })
+  assert.deepEqual(parseArgs('new экспорт отчёта'), { command: 'new', rest: 'экспорт отчёта' })
   assert.deepEqual(parseArgs('approve'), { command: 'approve', rest: '' })
+  assert.deepEqual(parseArgs('accept'), { command: 'accept', rest: '' })
   assert.deepEqual(parseArgs('switch 003'), { command: 'switch', rest: '003' })
 })
 
