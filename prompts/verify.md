@@ -70,6 +70,10 @@ DSPEC_BLOCKED: незакрытые задачи <T-…>; сначала зав�
 
 ## 3. Слепое ревью
 
+**Порог:** слепое ревью делай только если в `tasks.md` **≥ {{REVIEW_MIN_SLICES}}**
+слайсов. Если слайсов меньше — не запускай ревьюера и отметь в отчёте
+«ревью пропущено: маленькая фича (N слайсов < {{REVIEW_MIN_SLICES}})».
+
 Делегируй `delegate` с `library_id: reviewer`; если библиотеки нет — `subagent`
 с `provider: deepseek-official`, `model: deepseek-flash`, `reasoning_effort: low`.
 **`deepseek-v4-pro` для ревьюера ЗАПРЕЩЁН.** Если `deepseek-flash` недоступен —
