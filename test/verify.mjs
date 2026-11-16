@@ -512,13 +512,6 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
   assert.notEqual(await artifactsHash(spec.specDir), approved, 'правка состава задач должна сбрасывать одобрение')
 })
 
-await test('M4: buildStageMessage(go) содержит гейт и маркер', async () => {
-  const message = await buildStageMessage({ stage: 'go', specDir: '003-x', topic: 'тема', specsDir: 'context/spec' })
-  assert.match(message, /Одобряю/)
-  assert.match(message, /DSPEC_DONE: go/)
-  assert.doesNotMatch(message, /\{\{MAX_STAGES\}\}/)
-})
-
 await test('M4: parseSettingsArg', () => {
   assert.equal(parseSettingsArg('').mode, 'show')
   assert.equal(parseSettingsArg('review=blocking').patch.review, 'blocking')

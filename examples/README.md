@@ -8,7 +8,6 @@
 | 02-bugfix-regression | баг-фикс с `regressionSlice: true` |
 | 03-refactor-no-behavior | рефакторинг: поведение под тестами не меняется |
 | 04-rejected-by-checks | плагин отказал: точный текст механических проверок |
-| 05-autopilot-run | один `/dspec go`: стадии, остановки, отчёт |
 | 06-approve-gate | три ветки Г1: «Одобряю» / «В правку» / «Отмена» |
 | 07-reopen-cr | правка заказчика: CR, `reopened`, повторные гейты |
 | 08-models-settings | `/dspec settings`: роли и уровни рассуждений |
