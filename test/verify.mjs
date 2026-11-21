@@ -68,6 +68,7 @@ await test('parseArgs: свободный текст → topic, явные ко�
   assert.deepEqual(parseArgs('new экспорт отчёта'), { command: 'new', rest: 'экспорт отчёта' })
   assert.deepEqual(parseArgs('approve'), { command: 'approve', rest: '' })
   assert.deepEqual(parseArgs('accept'), { command: 'accept', rest: '' })
+  assert.deepEqual(parseArgs('build'), { command: 'build', rest: '' })
   assert.deepEqual(parseArgs('switch 003'), { command: 'switch', rest: '003' })
 })
 
@@ -512,8 +513,12 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
   assert.notEqual(await artifactsHash(spec.specDir), approved, 'правка состава задач должна сбрасывать одобрение')
 })
 
-await test('M4: parseSettingsArg', () => {
-  assert.equal(parseSettingsArg('').mode, 'show')
+await test('v2: стадии plan и build зарегистрированы', () => {
+  assert.equal(STAGE_ASSETS.plan.prompt, 'plan.md')
+  assert.equal(STAGE_ASSETS.build.prompt, 'build.md')
+})
+
+await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mode, 'show')
   assert.equal(parseSettingsArg('review=blocking').patch.review, 'blocking')
   assert.equal(parseSettingsArg('slicesPerRun=1').patch.slicesPerRun, 1)
   assert.equal(parseSettingsArg('batching=all').patch.batching, 'all')
