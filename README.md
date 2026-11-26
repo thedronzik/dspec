@@ -6,7 +6,7 @@
 [![dsh](https://img.shields.io/badge/DSH-0.2.x-5b6b8c)](#)
 [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
-> **Статус: M4.** Работают: `/dspec <тема>`, `/dspec` (продолжить), `/dspec fix <замечание>`, `/dspec implement`, `/dspec verify`, `/dspec approve` (Г1 и Г2), `/dspec switch`, `/dspec settings`, `/dspec go` (автопилот). План и оставшееся — в `docs/design.md`.
+> **Статус: v2.** Четыре касания на фичу: `/dspec new <тема>` → правка свободным текстом → `/dspec build` → `/dspec accept`. Ещё есть `/dspec` (статус), `/dspec settings`, `/dspec switch` и ручные стадии для разбора сложных случаев: `tech`, `tasks`, `approve`, `implement`, `verify`, `fix`. План и оставшееся — в `docs/design.md`.
 
 ---
 

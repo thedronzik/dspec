@@ -525,7 +525,7 @@ await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mo
   assert.equal(parseSettingsArg('reviewMinSlices=3').patch.reviewMinSlices, 3)
   assert.ok(parseSettingsArg('batching=parallel').error !== undefined)
   assert.ok(parseSettingsArg('reviewMinSlices=-1').error !== undefined)
-  assert.equal(parseSettingsArg('autopilot.maxStages=7').patch.autopilot.maxStages, 7)
+  assert.ok(parseSettingsArg('autopilot.maxStages=7').error !== undefined, 'автопилот удалён — ключ должен отвергаться')
   assert.equal(parseSettingsArg('regressionSlice=true').patch.regressionSlice, true)
   assert.ok(parseSettingsArg('review=bad').error !== undefined)
   assert.ok(parseSettingsArg('unknown=1').error !== undefined)
@@ -533,9 +533,9 @@ await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mo
 })
 
 await test('M4: settingsText перечисляет ключи', () => {
-  const text = settingsText({ evidence: 'required', review: 'advisory', slicesPerRun: 0, regressionSlice: false, autopilot: { maxStages: 12 } })
+  const text = settingsText({ evidence: 'required', review: 'advisory', slicesPerRun: 0, regressionSlice: false, batching: 'slice' })
   assert.match(text, /review: advisory/)
-  assert.match(text, /autopilot\.maxStages: 12/)
+  assert.match(text, /batching: slice/)
 })
 
 await test('M4: modelWarning', () => {

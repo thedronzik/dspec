@@ -1,18 +1,19 @@
 # План `dspec` (`/dspec`): минимальная поверхность, максимальное принуждение
 
-Целевая архитектура — L2: одна команда-«продолжай», автопилот как штатный режим, состояние, гейты и доказательства. Артефакты — AWOS-совместимые (`context/spec/NNN-slug/`).
+> **Актуальное состояние — v2.** Ежедневный цикл: `/dspec new <тема>` → правка свободным текстом → `/dspec build` (реализация субагентами + сразу проверка) → `/dspec accept`. Автопилота нет (§6). Ниже сохранена история решений: там, где упоминается `/dspec go` или «три ввода», это история, а не текущее поведение.
+
+Целевая архитектура: артефакты AWOS-совместимые (`context/spec/NNN-slug/`), состояние и гейты на диске, две точки решения человека — `build` и `accept`.
 
 | Параметр | Значение |
 |---|---|
-| Команды | `/dspec new`, `/dspec <текст>`, `tech`, `tasks`, `implement`, `verify`, `approve`, `accept`, `switch`, `settings` |
-| Команды (служебные) | `/dspec approve`, `/dspec switch <id>` |
-| Команды (настройки) | `/dspec settings [k=v]` |
+| Команды | `/dspec new`, свободный текст, `/dspec build`, `/dspec accept`, `/dspec`, `/dspec switch`, `/dspec settings` |
+| Команды (ручные стадии) | `tech`, `tasks`, `approve`, `implement`, `verify`, `fix` |
 | Пакет | `@thedronzik/dspec` (fallback `dsh-dspec`) |
 | id бандла | `dspec` |
 | Состояние | `.dspec/state.json` (настройки — `.dspec/config.json`) |
-| Артефакты | `context/spec/NNN-slug/` |
+| Артефакты | `context/spec/NNN-slug/` + `plan.md` (человекочитаемый план) |
 
-**Почему так:** команда лишь выбирает промпт и переключает стадию. Качество держат гейт, механические проверки, слепое ревью и доказательства. Поэтому внутренних шагов шесть, команд семь, из них ежедневных четыре.
+**Почему так:** команда лишь выбирает промпт и переключает стадию. Качество держат гейт, механические проверки, слепое ревью и доказательства.
 
 ---
 
@@ -32,25 +33,26 @@
 
 | Что вводит пользователь | Что происходит |
 |---|---|
-| `/dspec экспорт отчёта в xlsx` | создать каталог, research, спеку, вопросы-маркеры; привязать сессию → `draft` |
-| обычный текст | правка активной спеки/техспеки/задач в диалоге, без запуска этапов |
-| `/dspec` | «продолжай»: печатает `Спека 003 · draft → запускаю tech` и идёт до точки решения |
+| `/dspec new экспорт отчёта в xlsx` | создать каталог, исследовать, написать спеку, техрешение, задачи и `plan.md` → `sliced` |
+| обычный текст | правка активной спеки/плана; если активной спеки нет — создаётся новая |
+| `/dspec build` | одобрение объёма + реализация субагентами по слайсам + сразу проверка AC → `verified` |
+| `/dspec accept` | принять результат и закрыть спеку |
+| `/dspec` | статус: спека, стадия, что делать сейчас |
 | `/dspec fix <замечание>` | CR: что затронуто, правка артефактов, при необходимости `reopened` |
-| `/dspec go` | автопилот: проходит стадии сам до гейта/провала/вопроса; гейт спрашивает карточкой |
 | `/dspec approve` | гейт без карточки (закрыли случайно, headless) |
 | `/dspec switch <id>` | переключить активную спеку |
 | `/dspec settings [k=v]` | показать/изменить настройки и роли |
 
-Полный цикл — **три ввода**, правки — по ходу:
+Полный цикл — **четыре касания**, правки — по ходу:
 
 ```text
-/dspec экспорт отчёта в xlsx     → спека + вопросы (2–3) → draft
-/dspec                           → tech → tasks → стоп на гейте (карточка approve)
-/dspec                           → implement → verify (AC+ревью+reconcile) → verified
-/dspec fix заказчик просит лимит 10 000   → CR-001 → reopened → снова /dspec
+/dspec new экспорт отчёта в xlsx     → спека + тех + задачи + plan.md
+имя файла с датой без секунд         → правка плана
+/dspec build                         → реализация субагентами + проверка
+/dspec accept                        → закрыто
 ```
 
-Или сразу `/dspec go` — то же без промежуточных вводов. Контроль по слайсам включается `slicesPerRun: 1`.
+`build` — это одновременно гейт Г1 и запуск реализации: отдельная команда «проверяй» не нужна. Ручные стадии (`tech`, `tasks`, `approve`, `implement`, `verify`) остаются для сложных случаев.
 
 ---
 
@@ -136,7 +138,7 @@ draft → planned → sliced → approved → implemented → verified
 | `/dspec approve` | открывает Г1 | открывает Г2 (когда стадия `verified`) |
 | Чего не делает | не пишет код | не меняет код и не скрывает незакрытые GAP |
 
-Правила: без ответа стадия не двигается; «Отмена» ничего не меняет; `/dspec go` спрашивает оба гейта карточками и останавливается, если ответа нет.
+Правила: без ответа стадия не двигается; «Отмена» ничего не меняет; `/dspec build` спрашивает одобрение объёма карточкой и без ответа не начинает реализацию.
 
 Полное объяснение для пользователя — `docs/gates.md` (готовый текст: `dspec-docs-gates.md`).
 
@@ -163,11 +165,7 @@ draft → planned → sliced → approved → implemented → verified
       orchestrator: high    # рекомендация; проверяется в /dspec settings
       workers: low
     slicesPerRun: 0         # 0 = все слайсы, N = стоп после N
-    autopilot:
-      maxStages: 12
-      maxDelegations: 40
-      stopOn: [gate, failure, question, scope]
-      allowScopeCreep: false
+    batching: slice         # slice = субагент на слайс, all = все слайсы одним
     regressionSlice: false
     mechanicalChecks: true
     reconcile: true
@@ -217,13 +215,13 @@ draft → planned → sliced → approved → implemented → verified
 ```text
 dspec/
   package.json / cordis.patch.yml
-  lib/index.js             # регистрация команд, секция промпта, проекция
-  lib/router.js            # стадии и цикл автопилота
-  lib/state.js             # .dspec/state.json, парсер слайсов
-  lib/checks.js            # механические проверки
+  lib/index.js             # регистрация команд, секция промпта
+  lib/router.js            # стадии, сообщения стадий, проверки, следующий шаг
+  lib/state.js             # .dspec/state.json, каталоги спек, конфиг
+  lib/checks.js            # механические проверки спек, задач, отчёта
   lib/prompt.js            # сборка сообщений + _kernel.md
-  prompts/                 # _kernel.md, spec.md, tech.md, tasks.md, implement.md, verify.md, go.md
-  templates/               # functional-spec, technical-considerations, tasks, verification-report
+  prompts/                 # _kernel.md, plan.md, build.md, spec/tech/tasks/implement/verify/fix
+  templates/               # functional-spec, technical-considerations, tasks, plan, verification-report
   docs/                    # документация продукта (см. §10)
   examples/                # примеры и кейсы (см. §11)
   test/verify.mjs
@@ -239,7 +237,7 @@ dspec/
 | **M1** роутер+контекст | 1 день | стадии, `/dspec`, секция промпта | после `/compact` модель называет спеку и стадию |
 | **M2** spec/tech/tasks | 1 день | маркеры, слайсы, todo, механические проверки | цепочка до `sliced` без ручных путей |
 | **M3** implement/verify | 1 день | слайсы, AC+доказательства, ревью, reconcile | на фикстуре: слайс закрыт, отчёт с матрицей |
-| **M4** автопилот | 1 день | `/dspec go`, правила остановки, отчёт прогона | доходит до гейта и до конца; стоп на провале и на «нет прогресса» |
+| **M4** v2: `new` с планом, `build` одним касанием | 1 день | `/dspec new` пишет `plan.md`; `/dspec build` = approve + implement + verify | живой прогон: 4 касания, отчёт с AC |
 | **M5** документация и примеры | 1 день | `docs/`, `examples/`, публикация | `examples/check.mjs` зелёный |
 
 Итого ~6 дней; M0–M1 — вечер.
@@ -259,10 +257,10 @@ dspec/
 - загрузи навык dsh-doc и references/plugin-development.md;
 - не копируй код из dawos, только сверяйся по docs/reference-dawos.md;
 - после каждого этапа: node test/verify.mjs и коммит;
-- команды: /dspec, /dspec fix, /dspec go, /dspec approve, /dspec switch, /dspec settings;
-  внутренние шаги — функции роутера, не команды;
+- команды: /dspec new, свободный текст, /dspec build, /dspec accept, /dspec, /dspec fix,
+  /dspec approve, /dspec switch, /dspec settings; внутренние шаги — функции роутера;
 - README и docs/ — по docs/design.md §10, examples/ — по §11;
-- docs/gates.md, docs/autopilot.md, docs/changes.md пиши простым языком, с примерами;
+- docs/gates.md, docs/changes.md пиши простым языком, с примерами;
 - не трогай другие плагины профиля.
 
 Сделай M0 и покажи, что установка и создание спеки работают.
@@ -273,6 +271,8 @@ dspec/
 ---
 
 ## 10. Документация (структура AWOS)
+
+> Раздел — план первоначальной документации. Всё, что относится к автопилоту (`autopilot.md`, `dspec-go.md`, раздел README об автопилоте), отменено вместе с автопилотом (§6); фактическая структура — в `README.md` и `docs/`.
 
 `README.md`: бейджи → одна строка → проблема → quick start (**три команды**) → цикл фичи → как это работает (слайсы, гейты, доказательства) → автопилот (что заменяет) → конфигурация и пресеты → совместимость → примеры и кейсы → кастомизация → обновление → статус → лицензия. Русский основной, `README.en.md` — зеркало.
 
@@ -325,7 +325,7 @@ examples/
     02-bugfix-regression/prompts.md
     03-refactor-no-behavior/prompts.md
     04-rejected-by-checks/prompts.md   # отказ проверок с точным текстом
-    05-autopilot-run/prompts.md        # один /dspec go: стадии, стопы, отчёт
+    05-build-one-touch/prompts.md      # /dspec build: approve + implement + verify одним касанием
     06-approve-gate/prompts.md         # три ветки Г1
     07-reopen-cr/prompts.md            # правка заказчика: CR, reopened, повторные Г1 и Г2
     08-models-settings/prompts.md      # /dspec settings
@@ -356,7 +356,7 @@ examples/
 | Риск | Решение |
 |---|---|
 | `/dspec` делает не то, что ждали | строка «стадия → действие»; гейт не пропускается |
-| Автопилот ушёл не туда | стопы, лимиты, проверка прогресса, отчёт прогона |
+| Реализация ушла не туда | стоп по слайсам, механические проверки, отчёт с доказательствами |
 | API проекций меняется | файл — источник истины |
 | `planMode` изолирован | читать проекцию `plan` |
 | Модель забыла маркер | стадия по маркеру + проверке файла |

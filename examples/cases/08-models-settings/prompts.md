@@ -12,11 +12,16 @@
 Настройки dspec:
   evidence: required
   review: advisory
+  reviewMinSlices: 5
+  batching: slice
   slicesPerRun: 0
   regressionSlice: false
-  autopilot.maxStages: 12
 
-Изменение: /dspec settings review=blocking · evidence=off · slicesPerRun=1
+Модели (рекомендации; сам выбор модели — в селекторе UI):
+  оркестратор: deepseek-official/deepseek-flash effort=high
+  исполнители: deepseek-flash / off (ревью/тесты — low)
+
+Изменение: /dspec settings review=blocking · orchestrator.reasoningEffort=high
 ```
 
 ---

@@ -16,9 +16,3 @@
         # Слайсы: 0 = все за один /dspec, N = стоп после N слайсов.
         slicesPerRun: 0
         regressionSlice: false
-        # Автопилот /dspec go.
-        autopilot:
-          maxStages: 12
-          maxDelegations: 40
-          stopOn: [gate, failure, question, scope]
-          allowScopeCreep: false

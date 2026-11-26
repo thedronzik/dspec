@@ -64,7 +64,7 @@
 | `/dspec approve` | гейт | gate |
 | `/dspec switch 004` | привязка к другой спеке | bind |
 | `/dspec settings` | показать/изменить настройки | config |
-| `/dspec go` | автопилот: проходит стадии сам до гейта/провала/вопроса | autopilot |
+| `/dspec build` | реализация субагентами + сразу проверка AC (вместо отдельных `implement`/`verify`) | — |
 
 Поэтому «добавь в спеку 002» больше не нужно: пока сессия привязана, **любое сообщение уже про 002**. И «вернись в режим» не нужно: правила этапа живут в секции промпта и меняются вместе со стадией.
 
@@ -141,34 +141,34 @@ CR-001 «лимит экспорта 10 000 вместо 5 000»
       orchestrator: high     # рекомендация; проверяется в /dspec settings
       workers: low           # на что ориентироваться при делегации
     slicesPerRun: 0
-    autopilot: false
+    batching: slice
 ```
 
 `/dspec settings` печатает:
 
 ```text
 Спека: 003-eksport-otcheta   Стадия: sliced
-evidence: required   review: advisory   slicesPerRun: 0 (все)   autopilot: off
+evidence: required   review: advisory   batching: slice   reviewMinSlices: 5
 Роли: planner→planner(v4-pro)  coder→coder(flash)  reviewer→reviewer(flash)
 Оркестратор: deepseek-flash (⚠ рекомендуется v4-pro для стадий tech/tasks/reconcile)
-Команды: /dspec ─ продолжить · /dspec fix ─ правка · /dspec switch ─ другая спека
+Команды: /dspec new ─ спека · /dspec build ─ реализация+проверка · /dspec accept ─ приёмка
 ```
 
 `/dspec settings review=blocking`, `/dspec settings roles.coder=planner` — меняет и показывает diff. Настройки пишутся в `.dspec/config.json` (переживают сессии) и не требуют правки профиля.
 
 ---
 
-## 7. Итоговый набор команд (7, из них ежедневных 3)
+## 7. Итоговый набор команд (ежедневных 4, ручных стадий 6)
 
 | Команда | Когда нужна |
 |---|---|
-| `/dspec <тема>` | новая спека |
-| `/dspec` | продолжить / статус |
+| `/dspec new <тема>` | новая спека (+ `plan.md`) |
+| `/dspec build` | реализация субагентами + проверка одним касанием |
+| `/dspec accept` | принять результат |
+| `/dspec` | статус |
 | `/dspec fix <замечание>` | правка, в т. ч. после реализации |
 | `/dspec switch <id>` | другая спека |
-| `/dspec approve` | гейт (если карточку закрыли) |
 | `/dspec settings [k=v]` | посмотреть/поменять |
-| `/dspec go` | автопилот (опция) |
 
 Почему не 2: без `fix` нет легального способа внести замечание после старта, без `switch` — вернуться к старой спеке, без `settings` — управлять ролями и строгостью.
 Почему не 10: `tech|tasks|implement|verify|reconcile` — внутренние шаги роутера; `status` — это `/dspec`; `review` — часть verify.
