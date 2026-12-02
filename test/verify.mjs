@@ -13,11 +13,9 @@ import path from 'node:path'
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { createSpec, deriveStage, listSpecs, matchSpec } from '../lib/state.js'
 import {
-  BACKRONYM,
   STAGE_ASSETS,
   approvalIsStale,
   artifactsHash,
-  backronymText,
   buildStageMessage,
   invalidateStaleApproval,
   nextCrId,
@@ -518,30 +516,6 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
 await test('v2: стадии plan и build зарегистрированы', () => {
   assert.equal(STAGE_ASSETS.plan.prompt, 'plan.md')
   assert.equal(STAGE_ASSETS.build.prompt, 'build.md')
-})
-
-await test('бэкроним: пять букв = пять шагов', () => {
-  assert.equal(Object.values(BACKRONYM).map((item) => item.letter).join(''), 'DSPEC')
-  assert.deepEqual(
-    Object.values(BACKRONYM).map((item) => item.word),
-    ['Define', 'Spec', 'Plan', 'Execute', 'Check'],
-  )
-  assert.deepEqual(
-    Object.values(BACKRONYM).map((item) => item.command),
-    ['define', 'spec', 'plan', 'execute', 'check'],
-  )
-  assert.match(backronymText(), /D — Define \(\/dspec define\)/)
-  assert.match(backronymText(), /C — Check \(\/dspec check\)/)
-})
-
-await test('бэкроним: буквы разбираются как команды, старые имена живы', () => {
-  for (const command of ['define', 'spec', 'plan', 'execute', 'check']) {
-    assert.equal(parseArgs(command).command, command)
-  }
-  assert.equal(parseArgs('new тема').command, 'new')
-  assert.equal(parseArgs('build').command, 'build')
-  assert.equal(parseArgs('verify').command, 'verify')
-  assert.equal(parseArgs('переделывай отчёт').command, 'topic')
 })
 
 await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mode, 'show')
