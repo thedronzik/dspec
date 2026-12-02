@@ -13,6 +13,7 @@ import path from 'node:path'
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { createSpec, deriveStage, listSpecs, matchSpec } from '../lib/state.js'
 import {
+  RETIRED,
   STAGE_ASSETS,
   approvalIsStale,
   artifactsHash,
@@ -25,7 +26,7 @@ import {
   settingsText,
   stageWithReport,
 } from '../lib/index.js'
-import { checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
+import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
 import { checkReport, checkSpec, checkTasks, parseSlices, progress } from '../lib/checks.js'
 
 let passed = 0
@@ -129,7 +130,7 @@ await test('matchSpec: номер, слаг, фрагмент', async () => {
 
 await test('nextStep: шаг и текст для каждой стадии', () => {
   const expected = {
-    draft: 'tech',
+    draft: 'spec',
     planned: 'tasks',
     sliced: 'gate1',
     approved: 'implement',
@@ -516,6 +517,32 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
 await test('v2: стадии plan и build зарегистрированы', () => {
   assert.equal(STAGE_ASSETS.plan.prompt, 'plan.md')
   assert.equal(STAGE_ASSETS.build.prompt, 'build.md')
+})
+
+await test('build идемпотентен: маршрут зависит от стадии', () => {
+  assert.equal(buildStep('draft').action, 'blocked')
+  assert.equal(buildStep('planned').action, 'blocked')
+  assert.equal(buildStep('sliced').action, 'approve')
+  assert.equal(buildStep('reopened').action, 'approve')
+  assert.equal(buildStep('approved').action, 'implement')
+  assert.equal(buildStep('implemented').action, 'verify')
+  assert.equal(buildStep('verified').action, 'done')
+  assert.equal(buildStep('completed').action, 'done')
+  assert.equal(buildStep('нет-такой').action, 'blocked')
+})
+
+await test('убранные команды распознаются и объясняют замену', () => {
+  for (const name of ['fix', 'approve', 'tech', 'tasks', 'implement', 'verify']) {
+    assert.equal(parseArgs(name).command, name, `${name} должен доходить до подсказки`)
+    assert.equal(typeof RETIRED[name], 'string')
+    assert.ok(RETIRED[name].length > 20, `подсказка для ${name} слишком короткая`)
+  }
+  // Рабочие команды не попали в список убранных.
+  for (const name of ['new', 'build', 'accept', 'switch', 'settings']) {
+    assert.equal(RETIRED[name], undefined)
+    assert.equal(parseArgs(name).command, name)
+  }
+  assert.equal(parseArgs('добавь лимит 10 000').command, 'topic')
 })
 
 await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mode, 'show')
