@@ -19,6 +19,7 @@ import {
   approvalIsStale,
   artifactsHash,
   buildStageMessage,
+  estimateRun,
   invalidateStaleApproval,
   nextCrId,
   nextStepFor,
@@ -490,6 +491,59 @@ await test('pickBatching: до трёх слайсов — одним субаг
   assert.equal(pickBatching('slice', 4), 'slice')
   assert.equal(pickBatching('all', 10), 'all')
   assert.equal(pickBatching('slice', 0), 'slice')
+})
+
+await test('quick: служебное слово и маршрут draft → approve', () => {
+  assert.deepEqual(parseArgs('quick поправь имя файла'), { command: 'quick', rest: 'поправь имя файла' })
+  assert.equal(buildStep('draft').action, 'blocked')
+  assert.equal(buildStep('draft', true).action, 'approve')
+  assert.equal(buildStep('planned', true).action, 'approve')
+  assert.equal(buildStep('approved', true).action, 'implement')
+})
+
+await test('estimateRun: ориентир по слайсам и AC', () => {
+  assert.deepEqual(estimateRun({ slices: 0, acs: 0 }), { base: 20000, lowK: 14, highK: 26 })
+  const three = estimateRun({ slices: 3, acs: 4 })
+  assert.equal(three.base, 77000)
+  assert.equal(three.lowK, 54)
+  assert.equal(three.highK, 100)
+})
+
+await test('buildStageMessage: quick даёт блок без слайсов', async () => {
+  const message = await buildStageMessage({
+    stage: 'build',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+    quick: true,
+  })
+  assert.match(message, /Режим quick/)
+  assert.match(message, /по AC из `functional-spec.md`/)
+  assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
+})
+
+await test('buildStageMessage: оверрайд промпта из .dspec/prompts', async () => {
+  const workspace = path.join(tmp, 'ws-override')
+  await mkdir(path.join(workspace, '.dspec', 'prompts'), { recursive: true })
+  await writeFile(path.join(workspace, '.dspec', 'prompts', 'build.md'), '# Свой этап\n\nОВЕРРАЙД-ТЕКСТ')
+  const custom = await buildStageMessage({
+    stage: 'build',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+    workspace,
+  })
+  assert.match(custom, /ОВЕРРАЙД-ТЕКСТ/)
+  assert.doesNotMatch(custom, /Этап build: реализация по плану/)
+
+  const packaged = await buildStageMessage({
+    stage: 'build',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+    workspace: path.join(tmp, 'ws-no-override'),
+  })
+  assert.match(packaged, /Этап build: реализация по плану/)
 })
 
 await test('маршрутизация STAGE_ASSETS: только работающие шаги', () => {
