@@ -771,6 +771,18 @@ await test('reportStatuses: FAIL и NOT TESTED попадают в незакр�
   assert.deepEqual(reportStatuses(''), { fail: [], notTested: [] })
 })
 
+await test('PROJECT.md: этапы ссылаются на кэш контекста проекта', async () => {
+  for (const stage of ['plan', 'build', 'verify']) {
+    const message = await buildStageMessage({
+      stage,
+      specDir: 'context/spec/001-demo',
+      topic: 'Демо',
+      specsDir: 'context/spec',
+    })
+    assert.match(message, /PROJECT\.md/, `этап ${stage} должен знать про PROJECT.md`)
+  }
+})
+
 await rm(tmp, { recursive: true, force: true })
 
 if (failures.length > 0) {

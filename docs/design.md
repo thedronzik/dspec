@@ -187,6 +187,13 @@ draft → planned → sliced → approved → implemented → verified → compl
 пакета. Ядро `_kernel.md` не переопределяется: доказательства и границы этапов
 остаются обязательными.
 
+### 4.11 Контекст проекта
+
+`context/spec/PROJECT.md` — стек, команда проверки, структура, конвенции, запреты.
+Пишется один раз на первом `plan` (только факты, без выдумывания), читается
+`plan`/`build`/`verify` вместо повторного сканирования репозитория; `/dspec status`
+показывает наличие. Сменился стек — файл обновляется.
+
 ## 5. Структура репозитория
 
 ```text
@@ -199,7 +206,7 @@ dspec/
   lib/links.js             # разбор ссылок на задачи Planfix
   lib/slug.js              # транслитерация и нумерация каталогов
   prompts/                 # _kernel.md, plan.md, build.md, verify.md, fix.md
-  templates/               # functional-spec, technical-considerations, tasks, verification-report
+  templates/               # functional-spec, technical-considerations, tasks, verification-report, project
   docs/                    # design.md, gates.md
   examples/                # кейсы промптов, check.mjs, стенд example-orders
   test/verify.mjs
