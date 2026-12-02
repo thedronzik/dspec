@@ -2,14 +2,16 @@
 
 Плагин DSH для разработки по спецификации: требования и план лежат файлами в репозитории, реализация идёт по слайсам, приёмка — по отчёту с доказательствами.
 
-[![npm](https://img.shields.io/badge/npm-@thedronzik/dspec-blue)](#)
+[![github](https://img.shields.io/badge/github-thedronzik%2Fdspec-blue)](https://github.com/thedronzik/dspec)
 [![dsh](https://img.shields.io/badge/DSH-0.2.x-5b6b8c)](#)
 [![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
 
 ## Установка
 
 ```sh
-dsh plugin --profile <profile> add @thedronzik/dspec
+# из GitHub
+dsh plugin --profile <profile> add git+ssh://git@github.com/thedronzik/dspec.git
+# публичный репозиторий можно и так: dsh plugin --profile <profile> add github:thedronzik/dspec
 # перезапустить профиль: dsh --profile <profile>
 ```
 
@@ -134,8 +136,7 @@ context/spec/003-eksport-otcheta/
 
 - [docs/design.md](docs/design.md) — устройство плагина и решения
 - [docs/gates.md](docs/gates.md) — гейты и их тексты
-- [docs/history/](docs/history/) — история решений и первые планы (не инструкция)
-- [examples/](examples/) — последовательности промптов и кейсы отказов
+- [examples/](examples/) — последовательности промптов, кейсы отказов и стенд
 
 ## Лицензия
 
