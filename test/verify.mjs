@@ -11,9 +11,9 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
+import { parseTaskLink, taskLinkSlug } from '../lib/links.js'
 import { createSpec, deriveStage, listSpecs, matchSpec } from '../lib/state.js'
 import {
-  RETIRED,
   STAGE_ASSETS,
   approvalIsStale,
   artifactsHash,
@@ -531,15 +531,25 @@ await test('build идемпотентен: маршрут зависит от �
   assert.equal(buildStep('нет-такой').action, 'blocked')
 })
 
-await test('убранные команды распознаются и объясняют замену', () => {
-  for (const name of ['fix', 'approve', 'tech', 'tasks', 'implement', 'verify']) {
-    assert.equal(parseArgs(name).command, name, `${name} должен доходить до подсказки`)
-    assert.equal(typeof RETIRED[name], 'string')
-    assert.ok(RETIRED[name].length > 20, `подсказка для ${name} слишком короткая`)
-  }
-  // Рабочие команды не попали в список убранных.
+await test('ссылка на задачу Planfix разбирается', () => {
+  const url = parseTaskLink('https://acme.planfix.ru/task/1234')
+  assert.deepEqual(url, { provider: 'planfix', id: '1234', url: 'https://acme.planfix.ru/task/1234' })
+  assert.equal(taskLinkSlug(url), 'planfix-1234')
+
+  assert.equal(parseTaskLink('acme.planfix.ru/task/77')?.id, '77')
+  assert.equal(parseTaskLink('https://acme.planfix.ru/task/list?taskId=512')?.id, '512')
+  assert.equal(parseTaskLink('planfix:42')?.id, '42')
+  assert.equal(parseTaskLink('pf-9')?.id, '9')
+  assert.equal(parseTaskLink('planfix:42')?.url, '')
+
+  assert.equal(parseTaskLink('прочитай TZ.md'), null)
+  assert.equal(parseTaskLink(''), null)
+  assert.equal(parseTaskLink('https://github.com/o/r/issues/5'), null)
+  assert.equal(taskLinkSlug(null), '')
+})
+
+await test('рабочие команды не потерялись при сужении интерфейса', () => {
   for (const name of ['new', 'build', 'accept', 'switch', 'settings']) {
-    assert.equal(RETIRED[name], undefined)
     assert.equal(parseArgs(name).command, name)
   }
   assert.equal(parseArgs('добавь лимит 10 000').command, 'topic')
