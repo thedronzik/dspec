@@ -361,6 +361,34 @@ await test('checkReport: нет таблицы AC-статусов', () => {
   assert.ok(checks.problems.some((problem) => /таблицы AC-статусов/.test(problem)), checks.problems.join('; '))
 })
 
+await test('checkReport: колонка «Результат» вместо «Статус» — это таблица AC-статусов', () => {
+  const report = [
+    '| AC | Чем проверено | Результат |',
+    '|----|---------------|-----------|',
+    '| AC-001 | `node --test`, 77/77 | PASS |',
+    '| AC-002 | тест `limit 0`, вывод OK | PASS |',
+  ].join('\n')
+  assert.deepEqual(checkReport(report), { ok: true, problems: [] })
+})
+
+await test('checkReport: статус без заголовка колонки распознаётся по значениям', () => {
+  const report = [
+    '| AC | Пункт |',
+    '|----|-------|',
+    '| AC-001 | PASS — вывод `node --test` |',
+  ].join('\n')
+  // Доказательства в такой таблице тоже нет — остаётся одна проблема, не две.
+  const checks = checkReport(report)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /нет колонки Доказательство/.test(problem)), checks.problems.join('; '))
+})
+
+await test('checkReport: таблица с AC, но без статуса — не AC-статусы', () => {
+  const report = ['| AC | Пункт |', '|----|-------|', '| AC-001 | сделать |'].join('\n')
+  const checks = checkReport(report)
+  assert.ok(checks.problems.some((problem) => /таблицы AC-статусов/.test(problem)), checks.problems.join('; '))
+})
+
 await test('progress: слайсы, задачи и текущая задача', () => {
   assert.deepEqual(progress(GOOD_TASKS), {
     slicesDone: 1,
