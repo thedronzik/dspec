@@ -24,6 +24,7 @@ import {
   nextStepFor,
   parseArgs,
   parseSettingsArg,
+  pickBatching,
   settingsText,
   stageWithReport,
 } from '../lib/index.js'
@@ -468,6 +469,27 @@ await test('buildStageMessage: verify встраивает шаблон verifica
   assert.doesNotMatch(message, /\{\{TEMPLATE\}\}/)
   assert.doesNotMatch(message, /\{\{ID\}\}|\{\{SLUG\}\}|\{\{DATE\}\}/)
   assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
+  assert.match(message, /нет \(первичная проверка\)/)
+})
+
+await test('buildStageMessage: повторная проверка после CR получает список правок', async () => {
+  const message = await buildStageMessage({
+    stage: 'verify',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+    crs: [{ id: 'CR-001', text: 'сумма без НДС' }],
+  })
+  assert.match(message, /CR-001: сумма без НДС/)
+  assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
+})
+
+await test('pickBatching: до трёх слайсов — одним субагентом', () => {
+  assert.equal(pickBatching('slice', 1), 'all')
+  assert.equal(pickBatching('slice', 3), 'all')
+  assert.equal(pickBatching('slice', 4), 'slice')
+  assert.equal(pickBatching('all', 10), 'all')
+  assert.equal(pickBatching('slice', 0), 'slice')
 })
 
 await test('маршрутизация STAGE_ASSETS: только работающие шаги', () => {
