@@ -28,7 +28,7 @@
 
 | Что вводит пользователь | Что происходит | Что включает |
 |---|---|---|
-| `/dspec new <тема\|ТЗ\|ссылка>` | каталог, спека, техрешение, задачи, `plan.md` → `sliced` | четыре внутренних шага одним ходом |
+| `/dspec new <тема\|ТЗ\|ссылка>` | каталог, спека, техрешение, задачи → `sliced` | три внутренних шага одним ходом |
 | обычный текст | правка активных артефактов; без активной спеки — создание новой | CR в Change Log, сброс одобрения |
 | `/dspec build` | до `verified`: проверки → одобрение объёма → реализация → проверка AC | Г1, реализацию, проверку AC |
 | `/dspec accept` | принять отчёт и закрыть спеку | Г2 |
@@ -46,7 +46,7 @@
 |---|---|---|
 | spec | `/dspec new` | `functional-spec.md` |
 | tech | `/dspec new` | `technical-considerations.md` |
-| tasks | `/dspec new` | `tasks.md` + `plan.md` |
+| tasks | `/dspec new` | `tasks.md` |
 | approve | начало `/dspec build` | отпечаток в `.dspec/state.json` |
 | implement | после approve | код, `[x]` в `tasks.md` |
 | verify | конец `/dspec build` | `verification-report.md` (AC + ревью) |
@@ -61,7 +61,6 @@ context/spec/NNN-slug/
   functional-spec.md
   technical-considerations.md
   tasks.md
-  plan.md
   verification-report.md
 ```
 
@@ -128,7 +127,8 @@ draft → planned → sliced → approved → implemented → verified → compl
 
 Отпечаток не зависит от чекбоксов `[ ]`/`[x]` в `tasks.md` и в AC спеки: это
 прогресс, а не правка объёма. Проверяется на `approved`, `implemented` и
-`verified`; устаревшее одобрение удаляет отчёт. Полное объяснение — `docs/gates.md`.
+`verified`; устаревшее одобрение удаляет отчёт. Отчёт с `FAIL`/`NOT TESTED`
+закрывает спеку только через `/dspec accept force`. Полное объяснение — `docs/gates.md`.
 
 ### 4.7 Политика результата
 
@@ -183,7 +183,7 @@ dspec/
   lib/links.js             # разбор ссылок на задачи Planfix
   lib/slug.js              # транслитерация и нумерация каталогов
   prompts/                 # _kernel.md, plan.md, build.md, verify.md, fix.md
-  templates/               # functional-spec, technical-considerations, tasks, plan, verification-report
+  templates/               # functional-spec, technical-considerations, tasks, verification-report
   docs/                    # design.md, gates.md
   examples/                # кейсы промптов, check.mjs, стенд example-orders
   test/verify.mjs

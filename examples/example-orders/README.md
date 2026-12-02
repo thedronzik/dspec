@@ -25,7 +25,7 @@
 ```
 
 Ждём: сводку «понял так…», 2–3 вопроса, каталог `context/spec/001-*/` с
-`functional-spec.md`, `technical-considerations.md`, `tasks.md`, `plan.md`.
+`functional-spec.md`, `technical-considerations.md`, `tasks.md`.
 Спека — по ТЗ, а не выдумана.
 
 3. Проверь состояние и следующий шаг:

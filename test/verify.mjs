@@ -29,7 +29,7 @@ import {
   stageWithReport,
 } from '../lib/index.js'
 import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
-import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress } from '../lib/checks.js'
+import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress, reportStatuses } from '../lib/checks.js'
 
 let passed = 0
 const failures = []
@@ -550,6 +550,7 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
 await test('v2: стадии plan и build зарегистрированы', () => {
   assert.equal(STAGE_ASSETS.plan.prompt, 'plan.md')
   assert.equal(STAGE_ASSETS.build.prompt, 'build.md')
+  assert.equal('template' in STAGE_ASSETS.plan, false, 'plan не создаёт plan.md')
 })
 
 await test('build идемпотентен: маршрут зависит от стадии', () => {
@@ -702,6 +703,18 @@ await test('одобрение на verified: ручная правка отме
   const saved = JSON.parse(await readFile(path.join(workspace, stateFile), 'utf8'))
   assert.equal(saved.stage, 'sliced')
   assert.equal('approvalHash' in saved, false)
+})
+
+await test('reportStatuses: FAIL и NOT TESTED попадают в незакрытые', () => {
+  const report = [
+    '| FR | AC | Проверка | Доказательство | Статус |',
+    '|----|----|----------|----------------|--------|',
+    '| FR-001 | AC-001 | тест | вывод | PASS |',
+    '| FR-001 | AC-002 | тест | ожидали 2, получили 3 | FAIL |',
+    '| FR-001 | AC-003 | — | нет окружения | NOT TESTED |',
+  ].join('\n')
+  assert.deepEqual(reportStatuses(report), { fail: ['AC-002'], notTested: ['AC-003'] })
+  assert.deepEqual(reportStatuses(''), { fail: [], notTested: [] })
 })
 
 await rm(tmp, { recursive: true, force: true })
