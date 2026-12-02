@@ -262,7 +262,7 @@ await test('checkSpec: шаблон не проходит', async () => {
 
 await test('checkSpec: реальная спека проходит', async () => {
   const real = await readFile(
-    new URL('../examples/cases/01-hello-spec/expected/functional-spec.md', import.meta.url),
+    new URL('../examples/cases/01-new-spec/expected/functional-spec.md', import.meta.url),
     'utf8',
   )
   assert.deepEqual(checkSpec(real), { ok: true, problems: [] })
