@@ -6,13 +6,14 @@
  */
 
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { parseTaskLink, taskLinkSlug } from '../lib/links.js'
-import { createSpec, deriveStage, listSpecs, matchSpec } from '../lib/state.js'
+import { createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, writeState } from '../lib/state.js'
 import {
   STAGE_ASSETS,
   approvalIsStale,
@@ -27,7 +28,7 @@ import {
   stageWithReport,
 } from '../lib/index.js'
 import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
-import { checkReport, checkSpec, checkTasks, parseSlices, progress } from '../lib/checks.js'
+import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress } from '../lib/checks.js'
 
 let passed = 0
 const failures = []
@@ -67,7 +68,9 @@ await test('parseArgs: свободный текст → topic, явные ко�
   assert.deepEqual(parseArgs(''), { command: 'status', rest: '' })
   assert.deepEqual(parseArgs('экспорт отчёта'), { command: 'topic', rest: 'экспорт отчёта' })
   assert.deepEqual(parseArgs('new экспорт отчёта'), { command: 'new', rest: 'экспорт отчёта' })
-  assert.deepEqual(parseArgs('approve'), { command: 'approve', rest: '' })
+  // Бывшие команды — обычный текст: отдельных обработчиков у них нет.
+  assert.deepEqual(parseArgs('approve'), { command: 'topic', rest: 'approve' })
+  assert.deepEqual(parseArgs('tech'), { command: 'topic', rest: 'tech' })
   assert.deepEqual(parseArgs('accept'), { command: 'accept', rest: '' })
   assert.deepEqual(parseArgs('build'), { command: 'build', rest: '' })
   assert.deepEqual(parseArgs('switch 003'), { command: 'switch', rest: '003' })
@@ -432,17 +435,23 @@ await test('одобрение: правка артефактов сбрасыв
 
 // --- M3: implement и verify ---
 
-await test('buildStageMessage: implement без шаблона и с делегированием', async () => {
+await test('buildStageMessage: build без шаблона и с настройками прогона', async () => {
   const message = await buildStageMessage({
-    stage: 'implement',
+    stage: 'build',
     specDir: 'context/spec/001-demo',
     topic: 'Демо',
     specsDir: 'context/spec',
+    slicesPerRun: 2,
+    regressionSlice: true,
+    review: 'blocking',
   })
   assert.equal(typeof message, 'string')
-  assert.match(message, /delegate/)
-  assert.match(message, /DSPEC_DONE: implement/)
-  assert.doesNotMatch(message, /\{\{TEMPLATE\}\}/)
+  assert.match(message, /subagent/)
+  assert.match(message, /DSPEC_DONE: build/)
+  assert.match(message, /не больше 2 слайсов/)
+  assert.match(message, /прогони проверки ранее закрытых AC/)
+  assert.match(message, /blocking/)
+  assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
   assert.match(message, /001-demo/)
 })
 
@@ -458,20 +467,17 @@ await test('buildStageMessage: verify встраивает шаблон verifica
   assert.match(message, /DSPEC_DONE: verify/)
   assert.doesNotMatch(message, /\{\{TEMPLATE\}\}/)
   assert.doesNotMatch(message, /\{\{ID\}\}|\{\{SLUG\}\}|\{\{DATE\}\}/)
+  assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
 })
 
-await test('маршрутизация STAGE_ASSETS: approved → implement, implemented → verify', () => {
+await test('маршрутизация STAGE_ASSETS: только работающие шаги', () => {
   assert.equal(nextStepFor('sliced').step, 'gate1')
   assert.equal(nextStepFor('approved').step, 'implement')
   assert.equal(nextStepFor('implemented').step, 'verify')
   assert.equal(nextStepFor('draft', false).step, 'spec')
-  assert.equal(STAGE_ASSETS.implement.prompt, 'implement.md')
-  assert.equal('template' in STAGE_ASSETS.implement, false)
-  assert.equal(STAGE_ASSETS.verify.prompt, 'verify.md')
+  assert.deepEqual(Object.keys(STAGE_ASSETS).sort(), ['build', 'plan', 'verify'])
   assert.equal(STAGE_ASSETS.verify.template, 'verification-report.md')
-  for (const stage of ['implement', 'verify']) {
-    assert.ok(STAGE_ASSETS[stage] !== undefined, `нет STAGE_ASSETS для ${stage}`)
-  }
+  assert.equal('template' in STAGE_ASSETS.build, false)
 })
 
 await test('жизненный цикл M3: approved → [x] → implemented → отчёт → verified', async () => {
@@ -504,12 +510,17 @@ await test('artifactsHash: галочки [x] не сбрасывают Г1, п�
   await mkdir(workspace, { recursive: true })
   const spec = await createSpec(workspace, 'context/spec', 'Прогресс и одобрение', '# {{TOPIC}}')
   const tasksFile = path.join(spec.specDir, 'tasks.md')
+  const specFile = path.join(spec.specDir, 'functional-spec.md')
   const open = '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — миграция [Agent: coder]\n'
   const done = '- [x] **Slice 1: схема [FR-001]**\n  - [x] T-001 — миграция [Agent: coder]\n'
+  await writeFile(specFile, '### FR-001 — Схема\n- [ ] AC-001 — When a, then b.\n')
   await writeFile(tasksFile, open)
   const approved = await artifactsHash(spec.specDir)
   await writeFile(tasksFile, done)
   assert.equal(await artifactsHash(spec.specDir), approved, 'прогресс реализации не должен сбрасывать одобрение')
+  // Галочки AC отмечает проверка — это тоже прогресс, а не объём.
+  await writeFile(specFile, '### FR-001 — Схема\n- [x] AC-001 — When a, then b.\n')
+  assert.equal(await artifactsHash(spec.specDir), approved, 'галочки AC не должны сбрасывать одобрение')
   await writeFile(tasksFile, `${done}  - [ ] T-002 — тест [Agent: reviewer]\n`)
   assert.notEqual(await artifactsHash(spec.specDir), approved, 'правка состава задач должна сбрасывать одобрение')
 })
@@ -584,6 +595,91 @@ await test('M4: modelWarning', () => {
   assert.match(warn, /deepseek-flash/)
   assert.match(warn, /deepseek-v4-pro/)
   assert.match(warn, /ask_user_question/)
+})
+
+// --- v0.5: фиксы ревизии (completed, покрытие AC, матрица сверки, evidence, отпечаток) ---
+
+await test('checkReport: матрица сверки не считается таблицей AC-статусов', () => {
+  const report = [
+    '| FR | AC | Проверка | Доказательство | Статус |',
+    '|----|----|----------|----------------|--------|',
+    '| FR-001 | AC-001 | тест | вывод OK | PASS |',
+    '',
+    '| FR | AC | Раздел техспеки | Задачи | Доказательство | Статус |',
+    '|----|----|-----------------|--------|----------------|--------|',
+    '| FR-001 | AC-001 | §2.1 | T-001 | | PASS |',
+  ].join('\n')
+  assert.deepEqual(checkReport(report), { ok: true, problems: [] })
+})
+
+await test('checkReport: evidence=off пропускает PASS без доказательства', () => {
+  const report = [
+    '| FR | AC | Проверка | Доказательство | Статус |',
+    '|----|----|----------|----------------|--------|',
+    '| FR-001 | AC-001 | вручную | | PASS |',
+  ].join('\n')
+  assert.equal(checkReport(report).ok, false)
+  assert.deepEqual(checkReport(report, { requireEvidence: false }), { ok: true, problems: [] })
+})
+
+await test('checkReportCoverage: AC отчёта должны быть в спеке', () => {
+  const spec = '### FR-001 — Тест\nAC-001 — When да, then нет.'
+  const report = [
+    '| FR | AC | Проверка | Доказательство | Статус |',
+    '|----|----|----------|----------------|--------|',
+    '| FR-001 | AC-001 | тест | вывод | PASS |',
+    '| FR-001 | AC-099 | тест | вывод | PASS |',
+  ].join('\n')
+  const checks = checkReportCoverage(report, spec)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /AC-099/.test(problem)), checks.problems.join('; '))
+  assert.deepEqual(checkReportCoverage('| AC-001 | PASS |', spec), { ok: true, problems: [] })
+  assert.deepEqual(checkReportCoverage(report, ''), { ok: true, problems: [] })
+})
+
+await test('completed: состояние решения сильнее текста спеки', async () => {
+  const workspace = path.join(tmp, 'ws-completed')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Закрытая спека', '# {{TOPIC}}')
+  await writeFile(path.join(spec.specDir, 'functional-spec.md'), '# Спека\n\n- **Status:** Draft\n')
+  assert.equal(await deriveStage(spec.specDir, { stage: 'completed' }), 'completed')
+  assert.equal(await deriveStage(spec.specDir, {}), 'draft')
+  assert.equal(nextStepFor('completed').step, 'done')
+})
+
+await test('markSpecCompleted: Status в спеке становится Completed', async () => {
+  const workspace = path.join(tmp, 'ws-mark')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Приёмка', '# {{TOPIC}}')
+  const file = path.join(spec.specDir, 'functional-spec.md')
+  await writeFile(file, '# Спека\n\n- **Status:** Draft\n\nAC-001 — When a, then b.')
+  assert.equal(await markSpecCompleted(spec.specDir), true)
+  assert.match(await readFile(file, 'utf8'), /- \*\*Status:\*\* Completed/)
+})
+
+await test('одобрение на verified: ручная правка отменяет приёмку и удаляет отчёт', async () => {
+  const workspace = path.join(tmp, 'ws-stale-verified')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Поздняя правка', '# {{TOPIC}}')
+  await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+  await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
+  await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n')
+  await writeFile(path.join(spec.specDir, 'verification-report.md'), '# Verification Report\n')
+
+  const hash = await artifactsHash(spec.specDir)
+  const state = { spec: spec.dir, stage: 'verified', approvalHash: hash }
+  assert.equal(await approvalIsStale(spec.specDir, state), false)
+
+  await writeFile(path.join(spec.specDir, 'functional-spec.md'), `${GOOD_SPEC}\n\nFR-009 — новый объём.\n`)
+  assert.equal(await approvalIsStale(spec.specDir, state), true)
+
+  const stateFile = '.dspec/state.json'
+  await writeState(workspace, stateFile, state)
+  await invalidateStaleApproval({ workspace, stateFile, specDir: spec.specDir, state })
+  assert.equal(existsSync(path.join(spec.specDir, 'verification-report.md')), false)
+  const saved = JSON.parse(await readFile(path.join(workspace, stateFile), 'utf8'))
+  assert.equal(saved.stage, 'sliced')
+  assert.equal('approvalHash' in saved, false)
 })
 
 await rm(tmp, { recursive: true, force: true })

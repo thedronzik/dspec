@@ -1,6 +1,6 @@
 {
   "name": "@thedronzik/dspec",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Spec-driven workflow for DeepSeek Harness: /dspec, slices, gates and evidence.",
   "type": "module",
   "main": "lib/index.js",
@@ -25,5 +25,5 @@
     "@deepseek-ai/dsh-llm": "*"
   },
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
-  "scripts": { "test": "node test/verify.mjs" }
+  "scripts": { "test": "node test/verify.mjs && node examples/check.mjs" }
 }

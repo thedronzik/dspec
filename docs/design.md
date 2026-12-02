@@ -18,7 +18,7 @@
 
 ## 1. Что делаем и чего не делаем
 
-**Делаем:** одну команду-«продолжай» с состоянием, автопилот как штатный режим, слайсы с видимым прогрессом, доказательную приёмку, сверку tech↔functional, правки через CR.
+**Делаем:** одну команду-«продолжай» с состоянием, слайсы с видимым прогрессом, доказательную приёмку, сверку tech↔functional, правки через CR.
 
 **Не делаем:** по команде на этап, свой формат каталогов, OpenSpec, UI-редактор, замену `/plan` и `/todo_write`.
 
@@ -74,9 +74,9 @@
 ```text
 context/spec/NNN-slug/
   functional-spec.md
-  research-notes.md
   technical-considerations.md
   tasks.md
+  plan.md
   verification-report.md
 ```
 
@@ -92,7 +92,7 @@ context/spec/NNN-slug/
   - [ ] T-005 — тест экспорта      [Agent: reviewer]
 ```
 
-`FR-*` — на слайсе, задачи наследуют. Тест-задача в каждом слайсе; финальный регресс-срез — только при `regressionSlice: true`. Заголовок слайса переписывает плагин.
+`FR-*` — на слайсе, задачи наследуют. Тест-задача в каждом слайсе; финальный регресс-срез — только при `regressionSlice: true`. Плагин читает `tasks.md`: считает прогресс и отпечаток объёма; содержимое правят только промпты этапов.
 
 ### 4.3 Маркеры этапов
 
@@ -116,7 +116,7 @@ draft → planned → sliced → approved → implemented → verified
 | Ситуация | Поведение |
 |---|---|
 | правка на `draft`/`planned`/`sliced` | правим артефакт, стадия не откатывается |
-| после `approved`, но до кода | возврат в `sliced`, повторный approve |
+| после `approved`, но до кода | `reopened`; `/dspec` возвращает в `sliced`, затем повторное одобрение на `build` |
 | после `implemented`/`verified` | `reopened` + `CR-NNN`; перепроверяются **только затронутые AC** + регресс-слайс |
 | только текст | запись в `## Change Log`, стадия не меняется |
 | меняется объём | обязательный `SCOPE-CREEP`-разбор в отчёте |
@@ -152,22 +152,12 @@ draft → planned → sliced → approved → implemented → verified
 - id: dspec
   name: '@thedronzik/dspec'
   config:
-    evidence: required
+    evidence: required      # required | off — требовать доказательство для PASS
     review: advisory        # off | advisory | blocking
-    roles:                  # роль в tasks.md → запись библиотеки субагентов
-      planner: planner      # v4-pro, высокий reasoning
-      coder: coder          # flash, низкий reasoning
-      reviewer: reviewer    # flash
-      devops: devops        # flash
-    reasoning:
-      orchestrator: high    # рекомендация; проверяется в /dspec settings
-      workers: low
-    slicesPerRun: 0         # 0 = все слайсы, N = стоп после N
+    reviewMinSlices: 5      # с какого числа слайсов включать слепое ревью
     batching: slice         # slice = субагент на слайс, all = все слайсы одним
-    regressionSlice: false
-    mechanicalChecks: true
-    reconcile: true
-    maxFixRounds: 3
+    slicesPerRun: 0         # 0 = все слайсы, N = стоп после N
+    regressionSlice: false  # true = регресс по ранее закрытым AC на проверке
 ```
 
 Настройки из `/dspec settings` пишутся в `.dspec/config.json` и переживают сессии; профиль править не нужно.
@@ -212,15 +202,16 @@ draft → planned → sliced → approved → implemented → verified
 ```text
 dspec/
   package.json / cordis.patch.yml
-  lib/index.js             # регистрация команд, секция промпта
-  lib/router.js            # стадии, сообщения стадий, проверки, следующий шаг
-  lib/state.js             # .dspec/state.json, каталоги спек, конфиг
-  lib/checks.js            # механические проверки спек, задач, отчёта
-  lib/prompt.js            # сборка сообщений + _kernel.md
-  prompts/                 # _kernel.md, plan.md, build.md, spec/tech/tasks/implement/verify/fix
+  lib/index.js             # команды, сборка сообщений этапов, гейты, отпечаток
+  lib/router.js            # следующий шаг, проверки, текст секции промпта
+  lib/state.js             # .dspec/state.json, каталоги спек, конфиг, машина стадий
+  lib/checks.js            # механические проверки спеки, задач, отчёта
+  lib/links.js             # разбор ссылок на задачи Planfix
+  lib/slug.js              # транслитерация и нумерация каталогов
+  prompts/                 # _kernel.md, plan.md, build.md, verify.md, fix.md
   templates/               # functional-spec, technical-considerations, tasks, plan, verification-report
-  docs/                    # документация продукта (см. §10)
-  examples/                # примеры и кейсы (см. §11)
+  docs/                    # документация продукта (см. §10); docs/history — история решений
+  examples/                # кейсы промптов, стенд example-orders (см. §11)
   test/verify.mjs
 ```
 
