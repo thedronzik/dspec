@@ -6,7 +6,7 @@
     - id: dspec
       name: '@thedronzik/dspec'
       config:
-        # Артефакты AWOS-совместимые, относительны рабочего каталога сессии.
+        # Пути артефактов относительны рабочего каталога сессии.
         specsDir: 'context/spec'
         stateFile: '.dspec/state.json'
         configFile: '.dspec/config.json'
