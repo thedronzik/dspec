@@ -3,6 +3,18 @@
 Все заметные изменения dspec. Формат: `## <версия> — <дата>` и список пунктов.
 Несовместимые изменения помечаются `BREAKING:`.
 
+## 1.6.0 — 2026-12-03
+
+- `PROJECT.md` переехал в корень workspace: `projectFile` задаёт путь, старое
+  `context/spec/PROJECT.md` читается как fallback; в промптах единая подстановка
+  `{{PROJECT_FILE}}`.
+- `/dspec switch` больше не наследует `stage`, `approvalHash` и `acceptedAt`
+  прежней спеки; `accept` требует `tasks.md` и `verification-report.md`, а статус
+  предупреждает о расхождении `completed` и артефактов.
+- Промпты: убраны дубли правила PROJECT.md из build/verify, общее правило осталось
+  в ядре; размер `prompts/` 30 925 Б против 31 203 Б, аудит — `prompts-audit.md`.
+- Тестов 90 (было 82), README обновлён под корневой PROJECT.md.
+
 ## 1.5.1 — 2026-12-03
 
 - `prompts/plan.md`: пять обязательных разделов PROJECT.md и правило «не определено»;

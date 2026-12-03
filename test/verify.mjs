@@ -7,13 +7,13 @@
 
 import assert from 'node:assert/strict'
 import { existsSync, utimesSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { parseTaskLink, taskLinkSlug } from '../lib/links.js'
-import { createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, writeState } from '../lib/state.js'
+import { createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, stateForSpec, writeState } from '../lib/state.js'
 import {
   STAGE_ASSETS,
   approvalIsStale,
@@ -29,12 +29,15 @@ import {
   settingsText,
   apply,
   stageWithReport,
+  completedMismatchWarning,
+  missingAcceptArtifacts,
 } from '../lib/index.js'
 import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
 import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress, reportStatuses } from '../lib/checks.js'
 import {
   PROJECT_SECTIONS,
   checkProjectText,
+  legacyProjectFile,
   missingProjectPaths,
   projectFile,
   projectReport,
@@ -101,6 +104,26 @@ await test('createSpec: каталог, номер, шаблон', async () => {
   assert.equal(second.dir, '002-vtoraya-ficha')
   const specs = await listSpecs(path.join(workspace, 'context/spec'))
   assert.equal(specs.length, 2)
+})
+
+await test('createSpec: в каталоге спеки только functional-spec.md', async () => {
+  const workspace = path.join(tmp, 'ws-files')
+  await mkdir(workspace, { recursive: true })
+  const template = await readFile(new URL('../templates/functional-spec.md', import.meta.url), 'utf8')
+  const spec = await createSpec(workspace, 'context/spec', 'Инвентарь файлов', template)
+  const files = await readdir(path.join(workspace, 'context/spec', spec.dir))
+  assert.deepEqual(files, ['functional-spec.md'])
+})
+
+await test('plan: сообщение требует прочитать PROJECT.md', async () => {
+  const message = await buildStageMessage({
+    stage: 'plan',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+  })
+  assert.match(message, /PROJECT\.md/)
+  assert.match(message, /прочитай/iu)
 })
 
 await test('deriveStage: draft → planned → sliced', async () => {
@@ -887,7 +910,7 @@ await test('projectState: отсутствует, в бюджете и свер�
     await mkdir(path.join(dir, 'context', 'spec'), { recursive: true })
     assert.equal(projectState(dir, 'context/spec', {}).level, 'missing')
 
-    const file = projectFile(dir, 'context/spec')
+    const file = projectFile(dir)
     await writeFile(file, [
       '# Проект',
       '- **Стек:** Node 22',
@@ -973,6 +996,70 @@ await test('build-сообщение: порог делегирования сч
   assert.match(message, /7 задач в трёх слайсах/)
 })
 
+await test('projectFile: корень по умолчанию и свой путь', () => {
+  assert.equal(projectFile('/ws'), path.resolve('/ws', 'PROJECT.md'))
+  assert.equal(projectFile('/ws', { projectFile: 'docs/PROJECT.md' }), path.resolve('/ws', 'docs/PROJECT.md'))
+})
+
+await test('projectState: старый PROJECT.md как fallback', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-legacy-'))
+  try {
+    await mkdir(path.join(dir, 'context', 'spec'), { recursive: true })
+    await writeFile(legacyProjectFile(dir, 'context/spec'), '# Проект\n- **Стек:** x\n')
+    const state = projectState(dir, 'context/spec', {})
+    assert.equal(state.exists, true)
+    assert.equal(state.legacy, true)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('plan: PROJECT.md из корня, а не из specsDir', async () => {
+  const message = await buildStageMessage({
+    stage: 'plan',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'docs/specs',
+  })
+  assert.match(message, /PROJECT\.md/)
+  assert.doesNotMatch(message, /docs\/specs\/PROJECT\.md/)
+})
+
+await test('stateForSpec: только spec и createdAt', () => {
+  const state = stateForSpec('004-demo')
+  assert.deepEqual(Object.keys(state).sort(), ['createdAt', 'spec'])
+  assert.equal(state.spec, '004-demo')
+})
+
+await test('приёмка: нет артефактов — блок и предупреждение', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-accept-'))
+  try {
+    assert.deepEqual(missingAcceptArtifacts(dir), ['tasks.md', 'verification-report.md'])
+    assert.match(completedMismatchWarning({ stage: 'completed' }, dir), /унаследован/)
+    await writeFile(path.join(dir, 'tasks.md'), '- [x] x\n')
+    await writeFile(path.join(dir, 'verification-report.md'), '# r\n')
+    assert.deepEqual(missingAcceptArtifacts(dir), [])
+    assert.equal(completedMismatchWarning({ stage: 'completed' }, dir), '')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('промпты: ключевые маркеры и бюджет', async () => {
+  const plan = await buildStageMessage({ stage: 'plan', specDir: 'context/spec/001-demo', topic: 'Демо', specsDir: 'context/spec' })
+  const build = await buildStageMessage({ stage: 'build', specDir: 'context/spec/001-demo', topic: 'Демо', specsDir: 'context/spec' })
+  const verify = await buildStageMessage({ stage: 'verify', specDir: 'context/spec/001-demo', topic: 'Демо', specsDir: 'context/spec' })
+  for (const message of [plan, build, verify]) assert.match(message, /PROJECT\.md/)
+  assert.match(plan, /When/iu)
+  assert.match(build, /на слайс/)
+  assert.match(build, /deepseek-flash/)
+  assert.match(verify, /deepseek-flash/)
+  const dir = new URL('../prompts/', import.meta.url)
+  let total = 0
+  for (const name of await readdir(dir)) total += (await readFile(new URL(name, dir))).length
+  assert.ok(total <= 31203, `prompts ${total} > 31203`)
+})
+
 await test('repair: вопросы и текст починки', () => {
   const questions = repairQuestions()
   assert.equal(questions[0].id, 'repair')
@@ -1037,7 +1124,7 @@ await test('projectState: устаревание и отставание от м
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-stale-'))
   try {
     await mkdir(path.join(dir, 'context', 'spec'), { recursive: true })
-    const file = projectFile(dir, 'context/spec')
+    const file = projectFile(dir)
     await writeFile(file, '# Проект\n- **Стек:** Node\n- **Проверка:** `x`\n- **Структура:** `src`\n- **Конвенции:** —\n- **Не делать:** —\n')
     const old = new Date(Date.now() - 40 * 86_400_000)
     utimesSync(file, old, old)
