@@ -33,6 +33,7 @@ import {
 import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
 import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress, reportStatuses } from '../lib/checks.js'
 import {
+  PROJECT_SECTIONS,
   checkProjectText,
   missingProjectPaths,
   projectFile,
@@ -932,6 +933,44 @@ await test('checkProjectText и missingProjectPaths: плейсхолдеры и
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+await test('plan-сообщение требует пять разделов PROJECT.md', async () => {
+  const message = await buildStageMessage({
+    stage: 'plan',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+  })
+  for (const section of PROJECT_SECTIONS) {
+    assert.match(message, new RegExp(`\\*\\*${section}:\\*\\*`), `нет раздела ${section}`)
+  }
+  assert.match(message, /не определено/)
+})
+
+await test('PROJECT.md с «не определено» проходит проверку', () => {
+  const text = [
+    '# Проект',
+    '',
+    '- **Стек:** JavaScript, Node.js >=22',
+    '- **Проверка:** `npm test`',
+    '- **Структура:** `lib/`, `test/`',
+    '- **Конвенции:** не определено',
+    '- **Не делать:** не определено',
+  ].join('\n')
+  assert.deepEqual(checkProjectText(text), [])
+})
+
+await test('build-сообщение: порог делегирования считается на слайс', async () => {
+  const message = await buildStageMessage({
+    stage: 'build',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+  })
+  assert.match(message, /на слайс/)
+  assert.match(message, /суммарное/)
+  assert.match(message, /7 задач в трёх слайсах/)
 })
 
 await test('repair: вопросы и текст починки', () => {
