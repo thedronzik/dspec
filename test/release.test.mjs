@@ -46,3 +46,8 @@ test('acceptanceProblems: релиз только после приёмки', ()
   assert.match(acceptanceProblems({ spec: '001-demo' }, draft).join('; '), /не принята/)
   assert.match(acceptanceProblems({ spec: '001-demo' }, '').join('; '), /не принята/)
 })
+
+test('releaseProblems: новая запись должна быть сверху', () => {
+  const stale = '## 1.4.3 — 2026-12-03\n\n- старое.\n\n## 1.5.0 — 2026-12-03\n\n- новое.\n'
+  assert.match(releaseProblems(stale, '1.5.0').join('; '), /не сверху/)
+})

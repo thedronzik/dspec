@@ -924,6 +924,8 @@ await test('checkProjectText и missingProjectPaths: плейсхолдеры и
     ].join('\n')
     const problems = checkProjectText(text)
     assert.ok(problems.some((problem) => /плейсхолдеры/.test(problem)), problems.join('; '))
+    // Корректный раздел «Стек» не должен считаться отсутствующим.
+    assert.ok(!problems.some((problem) => /нет раздела/.test(problem)), problems.join('; '))
     const missing = missingProjectPaths(text, dir)
     assert.deepEqual(missing.missing, ['lib/nope.js'])
     assert.equal(missing.checked, 2)
@@ -1070,7 +1072,7 @@ await test('build на битой спеке: проблемы и предлож
     assert.equal(out.kind, 'success', out.text)
     assert.match(out.text, /AC-001: нет формы When/)
     assert.match(out.text, /снова \/dspec build/)
-    assert.match(delivered, /РЕЖИМ: REPAIR/)
+    assert.match(delivered, /Починка артефактов/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -1097,7 +1099,7 @@ await test('gateQuestions/gateChoice/manualTestsPrompt: варианты при�
   assert.match(prompt, /ask_user_question/)
   assert.match(prompt, /DSPEC_DONE: manual-tests/)
 
-  assert.match(acceptanceNote(['AC-019: NOT TESTED'], new Date('2026-12-03T10:00:00Z')), /Принято с замечаниями \(2026-12-03\)/)
+  assert.match(acceptanceNote(['AC-019: NOT TESTED'], new Date('2026-12-03T10:00:00Z')), /Принято с замечаниями: AC-019: NOT TESTED, 2026-12-03/)
 })
 
 await test('accept с NOT TESTED: диалог и «принять с замечаниями»', async () => {
@@ -1144,6 +1146,40 @@ await test('accept с NOT TESTED: диалог и «принять с замеч
     assert.match(spec, /Status:\**\s*Completed/)
     const report = await readFile(path.join(specDir, 'verification-report.md'), 'utf8')
     assert.match(report, /Принято с замечаниями.*AC-002/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('settings show не спрашивает, пустой settings спрашивает; таблица с дефолтами', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-settings-'))
+  try {
+    let asks = 0
+    let handler
+    const ctx = {
+      get: (name) => (name === 'userQuestions'
+        ? { ask: async () => { asks += 1; return { answers: [{ id: 'change', selected: ['только посмотреть'] }] } } }
+        : undefined),
+      effect: () => () => {},
+      on: () => {},
+      systemPrompt: { section: () => {} },
+      commands: { register: (definition) => { handler = definition.handler } },
+    }
+    apply(ctx, {})
+    const agent = { session: { header: { cwd: dir } }, followup: async () => true }
+
+    const shown = await handler({ rawInput: 'settings show', agent })
+    assert.equal(shown.kind, 'success')
+    assert.equal(asks, 0, 'show не должен спрашивать')
+
+    const asked = await handler({ rawInput: 'settings', agent })
+    assert.equal(asked.kind, 'success')
+    assert.equal(asks, 1, 'пустой settings должен спросить')
+
+    const saved = await handler({ rawInput: 'settings review=blocking', agent })
+    assert.match(saved.text, /\| evidence \| required \|/, 'таблица должна показывать дефолты')
+    assert.match(saved.text, /review: advisory → blocking/)
+    assert.ok(parseSettingsArg('constructor=5').error !== undefined, 'наследуемые ключи запрещены')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

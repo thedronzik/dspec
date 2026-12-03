@@ -20,10 +20,14 @@ const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')
 
 const workspaceFlag = args.indexOf('--workspace')
+if (workspaceFlag !== -1 && (args[workspaceFlag + 1] === undefined || args[workspaceFlag + 1].startsWith('--'))) {
+  console.error('использование: node scripts/release.mjs <версия> [--dry-run] [--workspace <путь>]')
+  process.exit(1)
+}
 const workspace = workspaceFlag === -1
   ? findWorkspace(root)
   : path.resolve(args[workspaceFlag + 1])
-const version = args.find((arg, index) => !arg.startsWith('--') && index !== workspaceFlag + 1)
+const version = args.find((arg, index) => !arg.startsWith('--') && !(workspaceFlag !== -1 && index === workspaceFlag + 1))
 
 if (version === undefined) {
   console.error('использование: node scripts/release.mjs <версия> [--dry-run] [--workspace <путь>]')
