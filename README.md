@@ -1,10 +1,19 @@
-# dspec
+<p align="center">
+  <img src="icon.png" alt="Логотип dspec" width="128">
+</p>
 
-Плагин DSH для разработки по спецификации: требования и план лежат файлами в репозитории, реализация идёт по слайсам, приёмка — по отчёту с доказательствами.
+<h1 align="center">dspec</h1>
 
-[![github](https://img.shields.io/badge/github-thedronzik%2Fdspec-blue)](https://github.com/thedronzik/dspec)
-[![dsh](https://img.shields.io/badge/DSH-0.2.x-5b6b8c)](#)
-[![license](https://img.shields.io/badge/license-MIT-green)](./LICENSE)
+<p align="center">
+  Разработка по спецификации в DeepSeek Harness: требования и план лежат файлами
+  в репозитории, реализация идёт по слайсам, приёмка — по отчёту с доказательствами.
+</p>
+
+<p align="center">
+  <a href="https://github.com/thedronzik/dspec"><img alt="github" src="https://img.shields.io/badge/github-thedronzik%2Fdspec-blue"></a>
+  <img alt="DSH 0.2.x" src="https://img.shields.io/badge/DSH-0.2.x-5b6b8c">
+  <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
+</p>
 
 ## Установка
 
