@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "dspec",
+    "description": "Spec-driven workflow for DeepSeek Harness: /dspec writes the spec, build works through slices, verification proves every acceptance criterion, and gates close the work."
+  }
+}

@@ -814,6 +814,24 @@ await test('PROJECT.md: этапы ссылаются на кэш контекс
   }
 })
 
+await test('метаданные плагина: значок и локали объявлены и на месте', async () => {
+  const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.exports['./icon'], './icon.png')
+  assert.equal(manifest.exports['./locale/*.json'], './locale/*.json')
+  assert.ok(manifest.files.includes('icon.png'), 'icon.png не попадёт в пакет')
+  assert.ok(manifest.files.includes('locale'), 'locale не попадёт в пакет')
+
+  const icon = await readFile(new URL('../icon.png', import.meta.url))
+  assert.equal(icon.subarray(1, 4).toString('latin1'), 'PNG', 'значок не PNG')
+  assert.ok(icon.length <= 256 * 1024, `значок больше 256 КиБ: ${icon.length}`)
+
+  for (const lang of ['en', 'ru']) {
+    const locale = JSON.parse(await readFile(new URL(`../locale/${lang}.json`, import.meta.url), 'utf8'))
+    assert.equal(locale.meta.title, 'dspec', `${lang}: нет meta.title`)
+    assert.ok(locale.meta.description.length > 40, `${lang}: описание слишком короткое`)
+  }
+})
+
 await rm(tmp, { recursive: true, force: true })
 
 if (failures.length > 0) {

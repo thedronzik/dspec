@@ -1,27 +1,43 @@
 {
   "name": "@thedronzik/dspec",
-  "version": "1.4.2",
-  "description": "Spec-driven workflow for DeepSeek Harness: /dspec, slices, gates and evidence.",
+  "version": "1.4.3",
+  "description": "Spec-driven workflow for DeepSeek Harness: /dspec writes the spec, build works through slices, verification proves every acceptance criterion, and gates close the work.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.png",
     "./package.json": "./package.json"
   },
   "files": [
     "lib",
     "prompts",
     "templates",
+    "locale",
+    "icon.png",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"
   ],
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "spec-driven", "dspec"],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "spec-driven",
+    "dspec"
+  ],
   "license": "MIT",
-  "engines": { "node": ">=22" },
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
-  "scripts": { "test": "node test/verify.mjs && node examples/check.mjs" }
+  "engines": {
+    "node": ">=22"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node test/verify.mjs && node examples/check.mjs"
+  }
 }
-
-
