@@ -98,7 +98,9 @@ const node = (args) => execFileSync(process.execPath, args, {
 node(['test/verify.mjs'])
 node(['--test', 'test/release.test.mjs'])
 
-git(['tag', '-a', `v${version}`, '-m', entry.text])
+// --cleanup=verbatim: иначе git вырезает строки записи, начинающиеся с «#»,
+// и аннотация тега перестаёт совпадать с записью CHANGELOG.
+git(['tag', '-a', '--cleanup=verbatim', '-m', entry.text, `v${version}`])
 git(['push', 'origin', 'HEAD'])
 git(['push', 'origin', `v${version}`])
 console.log(`выпущено: v${version}`)
