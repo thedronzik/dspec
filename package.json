@@ -1,6 +1,6 @@
 {
   "name": "@thedronzik/dspec",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Spec-driven workflow for DeepSeek Harness: /dspec, slices, gates and evidence.",
   "type": "module",
   "main": "lib/index.js",

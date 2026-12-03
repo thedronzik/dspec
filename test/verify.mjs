@@ -481,6 +481,9 @@ await test('buildStageMessage: build без шаблона и с настрой�
   assert.match(message, /не больше 2 слайсов/)
   assert.match(message, /прогони проверки ранее закрытых AC/)
   assert.match(message, /blocking/)
+  // Порог делегирования однозначен: иначе модель решает «на глаз» и оставляет
+  // работу в основном потоке даже на слайсе из 9 задач.
+  assert.match(message, /задач больше 4 \*\*или\*\* файлов больше 3/)
   assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
   assert.match(message, /001-demo/)
 })
