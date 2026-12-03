@@ -1,32 +1,73 @@
 #!/usr/bin/env node
 /**
- * Выпуск версии: проверка лога изменений → тесты → тег с текстом записи → пуш.
+ * Выпуск версии: приёмка → лог изменений → тесты → тег с текстом записи → пуш.
  *
- *   node scripts/release.mjs <версия> [--dry-run]
+ *   node scripts/release.mjs <версия> [--dry-run] [--workspace <путь>]
  *
- * Без записи в CHANGELOG.md для этой версии скрипт падает и ничего не тегирует.
+ * Релиз возможен только после `/dspec accept`: у активной спеки должен стоять
+ * `Status: Completed`. Без записи в CHANGELOG.md тег не ставится.
  */
 
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-import { findEntry, releaseProblems } from '../lib/release.js'
+import { acceptanceProblems, findEntry, releaseProblems } from '../lib/release.js'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
 const dryRun = args.includes('--dry-run')
-const version = args.find((arg) => !arg.startsWith('--'))
+
+const workspaceFlag = args.indexOf('--workspace')
+const workspace = workspaceFlag === -1
+  ? findWorkspace(root)
+  : path.resolve(args[workspaceFlag + 1])
+const version = args.find((arg, index) => !arg.startsWith('--') && index !== workspaceFlag + 1)
 
 if (version === undefined) {
-  console.error('использование: node scripts/release.mjs <версия> [--dry-run]')
+  console.error('использование: node scripts/release.mjs <версия> [--dry-run] [--workspace <путь>]')
   process.exit(1)
+}
+
+/** Рабочая папка с .dspec: сам репозиторий или его родитель. */
+function findWorkspace(start) {
+  for (const candidate of [start, path.dirname(start)]) {
+    if (existsSync(path.join(candidate, '.dspec', 'state.json'))) return candidate
+  }
+  return start
 }
 
 const manifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
 if (manifest.version !== version) {
   console.error(`версия в package.json — ${manifest.version}, а релиз просит ${version}`)
+  process.exit(1)
+}
+
+// Релиз только после приёмки: пока спека не Completed, ничего не выпускаем.
+let state
+let specText = ''
+try {
+  state = JSON.parse(readFileSync(path.join(workspace, '.dspec', 'state.json'), 'utf8'))
+} catch {
+  state = undefined
+}
+if (state?.spec !== undefined) {
+  let specsDir = 'context/spec'
+  try {
+    specsDir = JSON.parse(readFileSync(path.join(workspace, '.dspec', 'config.json'), 'utf8')).specsDir ?? specsDir
+  } catch {
+    // конфига нет — каталог спек по умолчанию
+  }
+  try {
+    specText = readFileSync(path.join(workspace, specsDir, state.spec, 'functional-spec.md'), 'utf8')
+  } catch {
+    specText = ''
+  }
+}
+const notAccepted = acceptanceProblems(state, specText)
+if (notAccepted.length > 0) {
+  console.error(['релиз остановлен (нет приёмки):', ...notAccepted.map((problem) => `- ${problem}`)].join('\n'))
   process.exit(1)
 }
 

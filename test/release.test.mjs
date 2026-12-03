@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { findEntry, parseChangelog, releaseProblems } from '../lib/release.js'
+import { acceptanceProblems, findEntry, parseChangelog, releaseProblems } from '../lib/release.js'
 
 const CHANGELOG = [
   '# Changelog',
@@ -36,4 +36,13 @@ test('releaseProblems: нет записи / дубль / пустая', () => {
   assert.match(releaseProblems(twice, '1.4.3').join('; '), /2 записи/)
   const empty = '## 1.5.0 — 2026-12-03\n\n## 1.4.3 — 2026-12-03\n\n- x\n'
   assert.match(releaseProblems(empty, '1.5.0').join('; '), /пустая/)
+})
+
+test('acceptanceProblems: релиз только после приёмки', () => {
+  const draft = '- **Status:** Draft\n'
+  const completed = '- **Status:** Completed\n'
+  assert.match(acceptanceProblems(undefined, completed).join('; '), /нет активной спеки/)
+  assert.deepEqual(acceptanceProblems({ spec: '001-demo' }, completed), [])
+  assert.match(acceptanceProblems({ spec: '001-demo' }, draft).join('; '), /не принята/)
+  assert.match(acceptanceProblems({ spec: '001-demo' }, '').join('; '), /не принята/)
 })
