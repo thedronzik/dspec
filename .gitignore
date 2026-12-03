@@ -1,3 +1,12 @@
 .idea/
 node_modules/
 *.log
+
+# Локальные артефакты работы dspec: спеки и состояние сессии
+.dspec/
+context/
+
+# Замеры и ручные стенды — результаты прогонов, не код плагина
+bench/measure/
+bench/manual-project/
+bench/assets/
