@@ -6,7 +6,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
+import { existsSync, utimesSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -27,10 +27,20 @@ import {
   parseSettingsArg,
   pickBatching,
   settingsText,
+  apply,
   stageWithReport,
 } from '../lib/index.js'
 import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
 import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress, reportStatuses } from '../lib/checks.js'
+import {
+  checkProjectText,
+  missingProjectPaths,
+  projectFile,
+  projectReport,
+  projectState,
+} from '../lib/project.js'
+import { acceptanceNote, gateChoice, gateQuestions, manualTestsPrompt, repairChoice, repairPrompt, repairQuestions, repairText } from '../lib/repair.js'
+import { applyAnswer, settingsTable, wizardKeyOptions, wizardValueOptions } from '../lib/settings.js'
 
 let passed = 0
 const failures = []
@@ -688,10 +698,22 @@ await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mo
   assert.ok(parseSettingsArg('slicesPerRun=-1').error !== undefined)
 })
 
-await test('M4: settingsText перечисляет ключи', () => {
-  const text = settingsText({ evidence: 'required', review: 'advisory', slicesPerRun: 0, regressionSlice: false, batching: 'slice' })
-  assert.match(text, /review: advisory/)
-  assert.match(text, /batching: slice/)
+await test('M4: settingsText печатает таблицу настроек', () => {
+  const text = settingsText({
+    evidence: 'required',
+    review: 'advisory',
+    reviewMinSlices: 5,
+    slicesPerRun: 0,
+    regressionSlice: false,
+    batching: 'slice',
+    projectMaxLines: 60,
+    projectMaxBytes: 6144,
+    orchestrator: { reasoningEffort: 'high' },
+  })
+  assert.match(text, /Настройка \| Сейчас \| Варианты \| Что меняет/)
+  assert.match(text, /\| review \| advisory \| off · advisory · blocking \|/)
+  assert.match(text, /\| batching \| slice \|/)
+  assert.ok(text.split('\n').length <= 30, 'таблица должна быть короткой')
 })
 
 await test('M4: modelWarning', () => {
@@ -829,6 +851,301 @@ await test('метаданные плагина: значок и локали о
     const locale = JSON.parse(await readFile(new URL(`../locale/${lang}.json`, import.meta.url), 'utf8'))
     assert.equal(locale.meta.title, 'dspec', `${lang}: нет meta.title`)
     assert.ok(locale.meta.description.length > 40, `${lang}: описание слишком короткое`)
+  }
+})
+
+await test('checkSpec: перенос строки и упоминание чужого FR не ломают разбор', () => {
+  const spec = [
+    '# Спека',
+    '### FR-001 — Первое',
+    '- [ ] AC-001 — When пользователь открыл список,',
+    '  then строки видны, как в FR-002.',
+    '',
+    '### FR-002 — Второе',
+    '- [ ] AC-002 — When нажата кнопка, then файл сохранён.',
+  ].join('\n')
+  assert.deepEqual(checkSpec(spec), { ok: true, problems: [] })
+})
+
+await test('checkSpec: дубль номера AC назван дублем', () => {
+  const spec = [
+    '# Спека',
+    '### FR-001 — Первое',
+    '- [ ] AC-001 — When нажата кнопка, then файл сохранён.',
+    '### FR-002 — Второе',
+    '- [ ] AC-001 — When нажата вторая кнопка, then файл закрыт.',
+  ].join('\n')
+  const checks = checkSpec(spec)
+  assert.equal(checks.ok, false)
+  assert.ok(checks.problems.some((problem) => /AC-001: номер повторяется/.test(problem)), checks.problems.join('; '))
+})
+
+await test('projectState: отсутствует, в бюджете и сверх предела', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-project-'))
+  try {
+    await mkdir(path.join(dir, 'context', 'spec'), { recursive: true })
+    assert.equal(projectState(dir, 'context/spec', {}).level, 'missing')
+
+    const file = projectFile(dir, 'context/spec')
+    await writeFile(file, [
+      '# Проект',
+      '- **Стек:** Node 22',
+      '- **Проверка:** `node test/verify.mjs`',
+      '- **Структура:** `lib/`, `test/`',
+      '- **Конвенции:** ES-модули',
+      '- **Не делать:** не трогать `node_modules`',
+    ].join('\n'))
+    const ok = projectState(dir, 'context/spec', {})
+    assert.equal(ok.exists, true)
+    assert.notEqual(ok.level, 'missing')
+    assert.equal(projectReport({ ...ok, level: 'ok' }), '')
+
+    const over = projectState(dir, 'context/spec', { projectMaxLines: 2, projectMaxBytes: 2 })
+    assert.equal(over.level, 'over')
+    assert.match(projectReport(over), /сверх бюджета/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('checkProjectText и missingProjectPaths: плейсхолдеры и битые пути', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-paths-'))
+  try {
+    await mkdir(path.join(dir, 'context', 'spec'), { recursive: true })
+    await mkdir(path.join(dir, 'lib'), { recursive: true })
+    await writeFile(path.join(dir, 'lib', 'index.js'), '// код')
+    const text = [
+      '# Проект',
+      '- **Стек:** <язык>',
+      '- **Проверка:** `lib/index.js`',
+      '- **Структура:** `lib/index.js`, `lib/nope.js`',
+      '- **Конвенции:** —',
+      '- **Не делать:** —',
+    ].join('\n')
+    const problems = checkProjectText(text)
+    assert.ok(problems.some((problem) => /плейсхолдеры/.test(problem)), problems.join('; '))
+    const missing = missingProjectPaths(text, dir)
+    assert.deepEqual(missing.missing, ['lib/nope.js'])
+    assert.equal(missing.checked, 2)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('repair: вопросы и текст починки', () => {
+  const questions = repairQuestions()
+  assert.equal(questions[0].id, 'repair')
+  assert.deepEqual(questions[0].options.map((option) => option.label), [
+    'исправить сейчас',
+    'показать, что править',
+    'отмена',
+  ])
+  const text = repairText({ problems: ['AC-001: нет формы'], specDir: 'context/spec/001-demo', command: '/dspec build' })
+  assert.match(text, /AC-001: нет формы/)
+  assert.match(text, /\/dspec build/)
+  const prompt = repairPrompt({ specDir: 'context/spec/001-demo', problems: ['x'], files: 'verification-report.md' })
+  assert.match(prompt, /verification-report\.md/)
+  assert.match(prompt, /DSPEC_DONE: repair/)
+})
+
+await test('settingsTable: 9 строк с вариантами и смыслом', () => {
+  const table = settingsTable({
+    evidence: 'required',
+    review: 'advisory',
+    reviewMinSlices: 5,
+    slicesPerRun: 0,
+    regressionSlice: false,
+    batching: 'slice',
+    projectMaxLines: 60,
+    projectMaxBytes: 6144,
+    orchestrator: { reasoningEffort: 'high' },
+  })
+  const rows = table.split('\n').filter((line) => line.startsWith('| ') && !line.includes('---'))
+  assert.equal(rows.length, 10, 'заголовок и 9 настроек')
+  assert.ok(table.split('\n').length <= 30)
+})
+
+await test('мастер настроек: варианты ключа и значения, применение', () => {
+  const config = { review: 'advisory', projectMaxLines: 60 }
+  const keys = wizardKeyOptions(config)
+  assert.equal(keys.length, 10, '9 ключей и «ничего не менять»')
+  assert.ok(keys.some((option) => option.label === 'ничего не менять'))
+  assert.ok(keys.find((option) => option.label === 'review').description.includes('advisory'))
+
+  const values = wizardValueOptions(config, 'review')
+  assert.ok(values.some((option) => option.label === 'advisory (текущее)'))
+  assert.ok(values.some((option) => option.label === 'blocking'))
+
+  const applied = applyAnswer(config, 'review', 'blocking')
+  assert.equal(applied.key, 'review')
+  assert.equal(applied.before, 'advisory')
+  assert.equal(applied.after, 'blocking')
+  assert.equal(applied.patch.review, 'blocking')
+  assert.ok(applyAnswer(config, 'review', 'bad').error !== undefined)
+})
+
+await test('repairChoice: исправить / показать / отмена', () => {
+  const answer = (label) => ({ answers: [{ id: 'repair', selected: [label] }] })
+  assert.equal(repairChoice(answer('исправить сейчас')), 'fix')
+  assert.equal(repairChoice(answer('показать, что править')), 'show')
+  assert.equal(repairChoice(answer('отмена')), undefined)
+  assert.equal(repairChoice(undefined), undefined)
+})
+
+await test('projectState: устаревание и отставание от манифеста', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-stale-'))
+  try {
+    await mkdir(path.join(dir, 'context', 'spec'), { recursive: true })
+    const file = projectFile(dir, 'context/spec')
+    await writeFile(file, '# Проект\n- **Стек:** Node\n- **Проверка:** `x`\n- **Структура:** `src`\n- **Конвенции:** —\n- **Не делать:** —\n')
+    const old = new Date(Date.now() - 40 * 86_400_000)
+    utimesSync(file, old, old)
+    assert.equal(projectState(dir, 'context/spec', {}).level, 'stale')
+
+    const fresh = new Date()
+    utimesSync(file, fresh, fresh)
+    await writeFile(path.join(dir, 'package.json'), '{"name":"x"}')
+    const future = new Date(Date.now() + 5 * 60_000)
+    utimesSync(path.join(dir, 'package.json'), future, future)
+    assert.equal(projectState(dir, 'context/spec', {}).level, 'behind')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('PROJECT.md вне отпечатка объёма: artifactsHash не меняется', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-hash-'))
+  try {
+    const specDir = path.join(dir, 'context', 'spec', '001-demo')
+    await mkdir(specDir, { recursive: true })
+    await writeFile(path.join(specDir, 'functional-spec.md'), '# Спека\n### FR-001 — x\n- [ ] AC-001 — When a, then b.\n')
+    await writeFile(path.join(specDir, 'technical-considerations.md'), '# Tech\n')
+    await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y [Agent: coder]\n')
+    const before = await artifactsHash(specDir)
+    await writeFile(path.join(dir, 'context', 'spec', 'PROJECT.md'), '# Проект\n- **Стек:** Node\n')
+    const after = await artifactsHash(specDir)
+    assert.equal(before, after)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('build на битой спеке: проблемы и предложение починки', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-build-'))
+  try {
+    const specDir = path.join(dir, 'context', 'spec', '001-demo')
+    await mkdir(specDir, { recursive: true })
+    await writeFile(path.join(specDir, 'functional-spec.md'), [
+      '# Спека',
+      '### FR-001 — Первое',
+      '- [ ] AC-001 — без формы критерия.',
+    ].join('\n'))
+    await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y [Agent: coder]\n')
+    await mkdir(path.join(dir, '.dspec'), { recursive: true })
+    await writeFile(path.join(dir, '.dspec', 'state.json'), JSON.stringify({ spec: '001-demo', stage: 'sliced' }))
+
+    let handler
+    let delivered = ''
+    const ctx = {
+      get: (name) => (name === 'userQuestions'
+        ? { ask: async () => ({ answers: [{ id: 'repair', selected: ['исправить сейчас'] }] }) }
+        : undefined),
+      effect: () => () => {},
+      on: () => {},
+      systemPrompt: { section: () => {} },
+      commands: { register: (definition) => { handler = definition.handler } },
+    }
+    apply(ctx, {})
+
+    const out = await handler({
+      rawInput: 'build',
+      agent: {
+        session: { header: { cwd: dir } },
+        followup: async (message) => {
+          delivered = JSON.stringify(message)
+          return true
+        },
+      },
+    })
+    assert.equal(out.kind, 'success', out.text)
+    assert.match(out.text, /AC-001: нет формы When/)
+    assert.match(out.text, /снова \/dspec build/)
+    assert.match(delivered, /РЕЖИМ: REPAIR/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('gateQuestions/gateChoice/manualTestsPrompt: варианты приёмки', () => {
+  const questions = gateQuestions()
+  assert.equal(questions[0].id, 'gate')
+  assert.deepEqual(questions[0].options.map((option) => option.label), [
+    'провести ручные проверки',
+    'принять с замечаниями',
+    'вернуться к работам',
+    'отмена',
+  ])
+  const answer = (label) => ({ answers: [{ id: 'gate', selected: [label] }] })
+  assert.equal(gateChoice(answer('провести ручные проверки')), 'manual')
+  assert.equal(gateChoice(answer('принять с замечаниями')), 'accept')
+  assert.equal(gateChoice(answer('вернуться к работам')), 'build')
+  assert.equal(gateChoice(answer('отмена')), undefined)
+  assert.equal(gateChoice(undefined), undefined)
+
+  const prompt = manualTestsPrompt({ specDir: 'context/spec/001-demo', open: ['AC-019: NOT TESTED'] })
+  assert.match(prompt, /AC-019/)
+  assert.match(prompt, /ask_user_question/)
+  assert.match(prompt, /DSPEC_DONE: manual-tests/)
+
+  assert.match(acceptanceNote(['AC-019: NOT TESTED'], new Date('2026-12-03T10:00:00Z')), /Принято с замечаниями \(2026-12-03\)/)
+})
+
+await test('accept с NOT TESTED: диалог и «принять с замечаниями»', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-accept-'))
+  try {
+    const specDir = path.join(dir, 'context', 'spec', '001-demo')
+    await mkdir(specDir, { recursive: true })
+    await writeFile(path.join(specDir, 'functional-spec.md'), [
+      '# Спека',
+      '- **Status:** Draft',
+      '### FR-001 — Первое',
+      '- [ ] AC-001 — When a, then b.',
+      '- [ ] AC-002 — When c, then d.',
+    ].join('\n'))
+    await writeFile(path.join(specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — y [Agent: coder]\n')
+    await writeFile(path.join(specDir, 'verification-report.md'), [
+      '# Verification Report',
+      '| FR | AC | Проверка | Доказательство | Статус |',
+      '|---|---|---|---|---|',
+      '| FR-001 | AC-001 | тест | `node test` → OK | PASS |',
+      '| FR-001 | AC-002 | глазами | — | NOT TESTED |',
+    ].join('\n'))
+    await mkdir(path.join(dir, '.dspec'), { recursive: true })
+    await writeFile(path.join(dir, '.dspec', 'state.json'), JSON.stringify({ spec: '001-demo', stage: 'verified' }))
+
+    let handler
+    const ctx = {
+      get: (name) => (name === 'userQuestions'
+        ? { ask: async () => ({ answers: [{ id: 'gate', selected: ['принять с замечаниями'] }] }) }
+        : undefined),
+      effect: () => () => {},
+      on: () => {},
+      systemPrompt: { section: () => {} },
+      commands: { register: (definition) => { handler = definition.handler } },
+    }
+    apply(ctx, {})
+    const out = await handler({
+      rawInput: 'accept',
+      agent: { session: { header: { cwd: dir } }, followup: async () => true },
+    })
+    assert.equal(out.kind, 'success', out.text)
+    assert.match(out.text, /Спека закрыта/)
+    const spec = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
+    assert.match(spec, /Status:\**\s*Completed/)
+    const report = await readFile(path.join(specDir, 'verification-report.md'), 'utf8')
+    assert.match(report, /Принято с замечаниями.*AC-002/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })
 
