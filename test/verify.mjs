@@ -10,6 +10,7 @@ import { existsSync, utimesSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { parseTaskLink, taskLinkSlug } from '../lib/links.js'
@@ -1163,20 +1164,24 @@ await test('status-ui: статус, цитата и payload', async () => {
     status: 'Draft',
     next: '/dspec build',
     progress: { slicesDone: 1, slicesTotal: 3 },
-    gates: { gate1: 'одобрен 2026-12-04' },
+    gates: { gate1: 'approved', gate1At: '2026-12-04' },
     sessionName: 'две сессии',
     report: 'context/spec/006-ui/verification-report.md',
     warnings: ['нет данных'],
   })
   assert.equal(payload.ok, true)
   assert.equal(payload.progress.slicesTotal, 3)
-  assert.equal(payload.gates.gate1, 'одобрен 2026-12-04')
-  assert.equal(payload.gates.gate2, 'не открыт')
+  assert.equal(payload.gates.gate1, 'approved')
+  assert.equal(payload.gates.gate1At, '2026-12-04')
+  assert.equal(payload.gates.gate2, 'pending')
   assert.equal(payload.sessionName, 'две сессии')
   assert.equal(payload.warnings.length, 1)
   // Пустой ввод — дефолты, панель ничего не падает.
   const empty = statusPayload({})
   assert.deepEqual(empty.progress, { slicesDone: 0, slicesTotal: 0, tasksDone: 0, tasksTotal: 0, currentTask: '' })
+  assert.equal(empty.gates.gate1, 'pending')
+  assert.equal(empty.gates.gate1At, '')
+  assert.equal(empty.gates.gate2, 'pending')
 
   const message = await buildStageMessage({
     stage: 'build',
@@ -1278,12 +1283,23 @@ await test('status-ui: маршрут отдаёт payload из файлов и 
   assert.equal(payload.next, '/dspec build')
   assert.equal(payload.progress.slicesTotal, 1)
   assert.equal(payload.report, '')
+  assert.equal(payload.gates.gate1, 'pending')
+  assert.equal(payload.gates.gate1At, '')
+  assert.equal(payload.gates.gate2, 'pending')
 
   // AC-010: статус читается на каждый запрос — приёмка видна без перезапуска.
   await writeFile(path.join(specDir, 'functional-spec.md'),
     '# Functional Specification: Демо\n\n- **Status:** Completed\n', 'utf8')
   const second = await request('/dspec/api?sessionId=abc')
   assert.equal(second.payload.status, 'Completed')
+  // Гейт 1 ждёт приёмки: в состоянии сессии нет approvedAt.
+  assert.equal(second.payload.gates.gate1, 'pending')
+  assert.equal(second.payload.gates.gate1At, '')
+  // Отчёт проверки открывает гейт 2.
+  await writeFile(path.join(specDir, 'verification-report.md'), '# Отчёт\n', 'utf8')
+  const withReport = await request('/dspec/api?sessionId=abc')
+  assert.equal(second.payload.gates.gate2, 'pending')
+  assert.equal(withReport.payload.gates.gate2, 'ready')
 
   // Нет активной спеки: панель говорит об этом, а не падает.
   await rm(path.join(workspace, '.dspec', 'sessions', 'abc.json'))
@@ -1293,6 +1309,97 @@ await test('status-ui: маршрут отдаёт payload из файлов и 
   assert.equal(third.payload.warnings[0], 'нет активной спеки')
 
   await rm(workspace, { recursive: true, force: true })
+})
+
+// Панель: client.js грузится в vm с заглушкой React — проверяем чистые функции,
+// без DSH, без сети и без рендеринга.
+const clientSource = await readFile(new URL('../client.js', import.meta.url), 'utf8')
+let clientFactory
+const panelSandbox = {
+  window: { __ModuleLoader__: { load: (definition) => { clientFactory = definition.factory } } },
+  fetch: () => Promise.reject(new Error('сеть в тестах не нужна')),
+  setInterval: () => 0,
+  clearInterval: () => {},
+  document: { addEventListener: () => {}, removeEventListener: () => {} },
+  console,
+}
+vm.runInNewContext(clientSource, panelSandbox)
+const reactStub = {
+  createElement: () => null,
+  useState: () => [null, () => {}],
+  useEffect: () => {},
+  useRef: () => ({ current: null }),
+}
+const panel = clientFactory(() => reactStub).__panel
+const tRu = (key) => panel.dictionaries.ru[key] ?? key
+const tEn = (key) => panel.dictionaries.en[key] ?? key
+
+await test('панель: короткий номер и свёрнутая строка', () => {
+  assert.equal(panel.specShort('007-praki-po-poslednemu-pelizu'), '007')
+  assert.equal(panel.specShort('demo'), 'demo')
+  assert.equal(panel.specShort(''), '')
+  const full = panel.normalizePayload({ spec: '007-praki-po-poslednemu-pelizu', status: 'Draft' })
+  assert.equal(panel.summaryText(full, tRu), 'dspec · 007 · Draft')
+  assert.ok(!panel.summaryText(full, tRu).includes('/dspec'))
+  assert.equal(panel.summaryText(null, tRu), 'dspec · нет активной спеки')
+  assert.equal(panel.summaryText(null, tRu, true), 'dspec · нет данных')
+})
+
+await test('панель: попап над блоком, а не в потоке', () => {
+  assert.equal(panel.styles.popover.position, 'absolute')
+  assert.equal(panel.styles.popover.bottom, '100%')
+  assert.equal(panel.styles.popover.maxHeight, '60vh')
+  assert.equal(panel.styles.popover.overflowY, 'auto')
+  assert.match(clientSource, /aria-expanded/)
+  assert.match(clientSource, /role: 'dialog'/)
+})
+
+await test('панель: модель попапа, гейты и основная кнопка', () => {
+  const payload = panel.normalizePayload({
+    spec: '007-praki-po-poslednemu-pelizu',
+    topic: 'Праки',
+    stage: 'sliced',
+    status: 'Draft',
+    progress: { tasksDone: 2, tasksTotal: 7, currentTask: 'T-003' },
+    gates: { gate1: 'approved', gate1At: '2026-12-05', gate2: 'pending' },
+    project: 'PROJECT.md',
+    sessionName: 'панель 007',
+    warnings: ['a', 'b', 'c'],
+  })
+  const model = panel.popoverModel(payload, tRu)
+  assert.equal(model.header.tone, 'warn')
+  assert.equal(model.warnings.items.length, 2)
+  assert.equal(model.warnings.more, 1)
+  assert.equal(model.progress.text, '2/7')
+  assert.equal(model.progress.current, 'T-003')
+  assert.equal(model.gates[0].text, 'одобрен 2026-12-05')
+  assert.equal(model.gates[1].text, 'не открыт')
+  const primary = model.actions.filter((action) => action.primary).map((action) => action.key).join(',')
+  assert.equal(primary, 'build')
+  const en = panel.popoverModel(payload, tEn)
+  assert.equal(en.gates[0].text, 'approved 2026-12-05')
+  assert.equal(en.gates[1].text, 'not open')
+  const verified = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'verified' }), tRu)
+  assert.equal(verified.actions.filter((action) => action.primary).map((action) => action.key).join(','), 'accept')
+})
+
+await test('панель: неполный снимок не роняет попап', () => {
+  const empty = panel.normalizePayload({})
+  assert.equal(empty.gates.gate1, 'pending')
+  assert.equal(empty.warnings.length, 0)
+  const model = panel.popoverModel({}, tRu)
+  assert.equal(model.hasSpec, false)
+  assert.equal(model.progress, null)
+  assert.equal(model.context[0].value, 'нет')
+  assert.equal(model.header.tone, 'ok')
+})
+
+await test('панель: сбой опроса сохраняет прежний снимок', () => {
+  const payload = panel.normalizePayload({ spec: '007-praki', status: 'Draft' })
+  assert.equal(panel.summaryText(payload, tRu, true), 'dspec · 007 · Draft · нет данных')
+  const model = panel.popoverModel(payload, tRu, true)
+  assert.equal(model.header.tone, 'error')
+  assert.equal(model.header.stale, true)
 })
 
 await test('repair: вопросы и текст починки', () => {

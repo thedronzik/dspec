@@ -9,11 +9,11 @@
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-import { acceptanceProblems, findEntry, releaseProblems } from '../lib/release.js'
+import { acceptanceProblems, bumpVersionBadge, findEntry, releaseProblems } from '../lib/release.js'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
@@ -97,6 +97,18 @@ const node = (args) => execFileSync(process.execPath, args, {
 })
 node(['test/verify.mjs'])
 node(['--test', 'test/release.test.mjs'])
+
+// Бейдж версии в шапке README — единственное место, где номер версии дублируется.
+// Синхронизируем его здесь, чтобы бейдж не отставал от релиза.
+const readmeFile = path.join(root, 'README.md')
+const readme = readFileSync(readmeFile, 'utf8')
+const bumped = bumpVersionBadge(readme, version)
+if (bumped !== readme) {
+  writeFileSync(readmeFile, bumped)
+  git(['add', 'README.md'])
+  git(['commit', '-m', `release: бейдж версии ${version}`])
+  console.log(`бейдж README: ${version}`)
+}
 
 // --cleanup=verbatim: иначе git вырезает строки записи, начинающиеся с «#»,
 // и аннотация тега перестаёт совпадать с записью CHANGELOG.

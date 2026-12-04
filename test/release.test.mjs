@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { acceptanceProblems, findEntry, parseChangelog, releaseProblems } from '../lib/release.js'
+import { acceptanceProblems, bumpVersionBadge, findEntry, parseChangelog, readmeVersionBadge, releaseProblems, versionBadgeProblems } from '../lib/release.js'
 
 const CHANGELOG = [
   '# Changelog',
@@ -50,4 +50,21 @@ test('acceptanceProblems: релиз только после приёмки', ()
 test('releaseProblems: новая запись должна быть сверху', () => {
   const stale = '## 1.4.3 — 2026-12-03\n\n- старое.\n\n## 1.5.0 — 2026-12-03\n\n- новое.\n'
   assert.match(releaseProblems(stale, '1.5.0').join('; '), /не сверху/)
+})
+
+test('bumpVersionBadge: version и changelog в шапке README', () => {
+  const readme = [
+    '<a href="https://github.com/thedronzik/dspec/releases"><img alt="version" src="https://img.shields.io/badge/version-1.8.2-4d6bfe?style=flat-square"></a>',
+    '<a href="CHANGELOG.md"><img alt="changelog" src="https://img.shields.io/badge/changelog-1.8.2-6b7fa8?style=flat-square"></a>',
+  ].join('\n')
+  assert.equal(readmeVersionBadge(readme), '1.8.2')
+  const bumped = bumpVersionBadge(readme, '1.9.0')
+  assert.match(bumped, /badge\/version-1\.9\.0-/)
+  assert.match(bumped, /badge\/changelog-1\.9\.0-/)
+  assert.deepEqual(versionBadgeProblems(bumped, '1.9.0'), [])
+  assert.match(versionBadgeProblems(readme, '1.9.0').join('; '), /бейдж version/)
+  assert.equal(bumpVersionBadge('без бейджей', '1.9.0'), 'без бейджей')
+  assert.equal(readmeVersionBadge('без бейджей'), undefined)
+  // Невалидная версия — текст не меняется: опечатка в аргументе не портит шапку.
+  assert.equal(bumpVersionBadge(readme, 'release'), readme)
 })
