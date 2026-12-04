@@ -1229,11 +1229,14 @@ await test('status-ui: маршрут отдаёт payload из файлов и 
 
   let route
   let handler
+  // DSH отдаёт события методом snapshotEvents: поля events у Session нет.
   const agent = {
     session: {
       header: { id: 'abc', cwd: workspace },
-      title: 'сессия панели',
-      events: [{ type: 'command/run', data: { name: 'dspec', args: 'build' } }],
+      snapshotEvents: () => [
+        { type: 'session/title', data: { title: 'сессия панели' } },
+        { type: 'command/run', data: { name: 'dspec', args: 'build' } },
+      ],
     },
   }
   const registry = { get: (id) => (id === 'abc' ? agent : undefined) }
