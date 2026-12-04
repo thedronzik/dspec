@@ -2,18 +2,19 @@
   <img src="assets/banner.svg" alt="dspec — разработка по спецификации для DeepSeek Harness" width="100%">
 </p>
 
-<h1 align="center">dspec</h1>
-
 <p align="center">
-  Разработка по спецификации в DeepSeek Harness: требования и план лежат файлами
-  в репозитории, реализация идёт по слайсам, приёмка — по отчёту с доказательствами.
+  <a href="https://github.com/thedronzik/dspec/releases"><img alt="version" src="https://img.shields.io/badge/version-1.9.0-4d6bfe?style=flat-square"></a>
+  <a href="./LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MIT-39d3c3?style=flat-square"></a>
+  <img alt="DSH" src="https://img.shields.io/badge/DSH-0.2.x-6b7fa8?style=flat-square">
+  <a href="CHANGELOG.md"><img alt="changelog" src="https://img.shields.io/badge/changelog-1.9.0-6b7fa8?style=flat-square"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/thedronzik/dspec"><img alt="github" src="https://img.shields.io/badge/github-thedronzik%2Fdspec-blue"></a>
-  <img alt="DSH 0.2.x" src="https://img.shields.io/badge/DSH-0.2.x-5b6b8c">
-  <a href="./LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
+  <b>Разработка по спецификации в DeepSeek Harness: требования и план лежат файлами
+  в репозитории, реализация идёт по слайсам, приёмка — по отчёту с доказательствами.</b>
 </p>
+
+---
 
 ## Установка
 
