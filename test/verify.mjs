@@ -1235,7 +1235,7 @@ await test('status-ui: маршрут отдаёт payload из файлов и 
       header: { id: 'abc', cwd: workspace },
       snapshotEvents: () => [
         { type: 'session/title', data: { title: 'сессия панели' } },
-        { type: 'command/run', data: { name: 'dspec', args: 'build' } },
+        { type: 'command/run', data: { name: 'dspec', args: ' build --dry-run' } },
       ],
     },
   }
@@ -1271,7 +1271,7 @@ await test('status-ui: маршрут отдаёт payload из файлов и 
   assert.equal(payload.topic, 'Демо-панель')
   assert.equal(payload.status, 'Draft')
   assert.equal(payload.sessionName, 'сессия панели')
-  assert.equal(payload.lastCommand, '/dspec build')
+  assert.equal(payload.lastCommand, '/dspec build --dry-run')
   assert.equal(payload.next, '/dspec build')
   assert.equal(payload.progress.slicesTotal, 1)
   assert.equal(payload.report, '')
