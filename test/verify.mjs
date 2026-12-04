@@ -13,7 +13,7 @@ import path from 'node:path'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { parseTaskLink, taskLinkSlug } from '../lib/links.js'
-import { createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, stateForSpec, writeState } from '../lib/state.js'
+import { createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, readSessionState, safeSessionId, sessionStatePath, sessionStates, stateForSpec, writeSessionState, writeState } from '../lib/state.js'
 import {
   STAGE_ASSETS,
   approvalIsStale,
@@ -124,6 +124,51 @@ await test('plan: сообщение требует прочитать PROJECT.m
   })
   assert.match(message, /PROJECT\.md/)
   assert.match(message, /прочитай/iu)
+})
+
+await test('сессии: два id — два независимых файла состояния', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-sessions-'))
+  try {
+    const config = { stateFile: '.dspec/state.json' }
+    await writeSessionState(dir, config, 'session-a', 'A', { spec: '001-a', stage: 'draft' })
+    await writeSessionState(dir, config, 'session-b', 'B', { spec: '002-b', stage: 'sliced' })
+    const a = await readSessionState(dir, config, 'session-a')
+    const b = await readSessionState(dir, config, 'session-b')
+    assert.equal(a.spec, '001-a')
+    assert.equal(b.spec, '002-b')
+    assert.equal(a.session.name, 'A')
+    assert.notEqual(sessionStatePath(dir, 'session-a'), sessionStatePath(dir, 'session-b'))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('сессии: fallback на общий state и безопасный id', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-sessions-fallback-'))
+  try {
+    const config = { stateFile: '.dspec/state.json' }
+    await writeState(dir, config.stateFile, { spec: '001-legacy', stage: 'draft' })
+    const state = await readSessionState(dir, config, 'session-new')
+    assert.equal(state.spec, '001-legacy')
+    assert.equal((await readSessionState(dir, config, '')).spec, '001-legacy')
+    assert.equal(safeSessionId('a/b c'), 'a_b_c')
+    assert.ok(sessionStatePath(dir, '../x').startsWith(path.join(dir, '.dspec', 'sessions')))
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+await test('сессии: sessionStates видит сохранённые файлы', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-sessions-list-'))
+  try {
+    const config = { stateFile: '.dspec/state.json' }
+    await writeSessionState(dir, config, 'session-a', 'Alpha', { spec: '001-a', stage: 'draft' })
+    await writeSessionState(dir, config, 'session-b', 'Beta', { spec: '002-b', stage: 'draft' })
+    const states = await sessionStates(dir)
+    assert.deepEqual(states.map((item) => item.state.session.name).sort(), ['Alpha', 'Beta'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
 
 await test('deriveStage: draft → planned → sliced', async () => {
@@ -325,6 +370,31 @@ await test('checkSpec: пустой вход — проблемы, не искл
   const checks = checkSpec('')
   assert.equal(checks.ok, false)
   assert.ok(checks.problems.length > 0)
+})
+
+await test('checkSpec: плейсхолдер называет строку и фрагмент', () => {
+  const spec = [
+    '# Спека',
+    '### FR-001 — Схема',
+    '- [ ] AC-001 — When файл лежит в `.dspec/sessions/<id>.json`, then он читается.',
+  ].join('\n')
+  const text = checkSpec(spec).problems.join('; ')
+  assert.match(text, /заполнен шаблон/)
+  assert.match(text, /строка 3/)
+  assert.match(text, /<id>/)
+  assert.match(text, /AC-001/)
+})
+
+await test('checkTasks: плейсхолдер называет задачу', () => {
+  const tasks = [
+    '- [ ] **Slice 1: схема [FR-001]**',
+    '  - [ ] T-010 — сделать <что-то> [Agent: coder]',
+    '  - [ ] T-011 — тест схемы [Agent: reviewer]',
+  ].join('\n')
+  const spec = '### FR-001 — Схема\n- [ ] AC-001 — When a, then b.'
+  const text = checkTasks(tasks, spec).problems.join('; ')
+  assert.match(text, /T-010/)
+  assert.match(text, /<что-то>/)
 })
 
 await test('checkTasks: согласованные задачи проходят', () => {
