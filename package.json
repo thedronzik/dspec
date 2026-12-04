@@ -1,11 +1,12 @@
 {
   "name": "@thedronzik/dspec",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Spec-driven workflow for DeepSeek Harness: /dspec writes the spec, build works through slices, verification proves every acceptance criterion, and gates close the work.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
+    "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.png",
@@ -13,6 +14,7 @@
   },
   "files": [
     "lib",
+    "client.js",
     "prompts",
     "templates",
     "locale",
@@ -35,6 +37,13 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
     }
   },
   "scripts": {

@@ -45,6 +45,7 @@ import {
 } from '../lib/project.js'
 import { acceptanceNote, gateChoice, gateQuestions, manualTestsPrompt, repairChoice, repairPrompt, repairQuestions, repairText } from '../lib/repair.js'
 import { applyAnswer, settingsTable, wizardKeyOptions, wizardValueOptions } from '../lib/settings.js'
+import { formatSpecQuote, progressText, specStatusOf, statusPayload, UNKNOWN_STATUS } from '../lib/status-ui.js'
 
 let passed = 0
 const failures = []
@@ -1130,6 +1131,164 @@ await test('промпты: ключевые маркеры и бюджет', as
   assert.ok(total <= 31203, `prompts ${total} > 31203`)
 })
 
+await test('status-ui: статус, цитата и payload', async () => {
+  assert.equal(specStatusOf('- **Status:** Draft\n'), 'Draft')
+  assert.equal(specStatusOf('- **Status:** Completed\n'), 'Completed')
+  assert.equal(specStatusOf(''), UNKNOWN_STATUS)
+  assert.equal(specStatusOf('# без строки статуса'), UNKNOWN_STATUS)
+
+  assert.equal(progressText({ slicesDone: 1, slicesTotal: 3, tasksDone: 2, tasksTotal: 7 }), 'слайсы 1/3 · задачи 2/7')
+  assert.equal(progressText({}), '')
+
+  const quote = formatSpecQuote({
+    spec: '006-ui',
+    stage: 'sliced',
+    status: 'Draft',
+    next: '/dspec build',
+    progress: { slicesDone: 1, slicesTotal: 3 },
+  })
+  assert.match(quote, /^> ◆ 006-ui · sliced$/m)
+  assert.match(quote, /^> Status: Draft · слайсы 1\/3 · дальше \/dspec build$/m)
+  assert.ok(!quote.includes('<'), 'цитата без HTML')
+  // Порядок строк фиксирован: вторую строку копируют в конец ответа целиком.
+  assert.equal(quote.split('\n').length, 2)
+  assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft', status: '', next: '', progress: {} }), /Status: не определено/)
+
+  const payload = statusPayload({
+    spec: '006-ui',
+    stage: 'sliced',
+    status: 'Draft',
+    next: '/dspec build',
+    progress: { slicesDone: 1, slicesTotal: 3 },
+    gates: { gate1: 'одобрен 2026-12-04' },
+    sessionName: 'две сессии',
+    report: 'context/spec/006-ui/verification-report.md',
+    warnings: ['нет данных'],
+  })
+  assert.equal(payload.ok, true)
+  assert.equal(payload.progress.slicesTotal, 3)
+  assert.equal(payload.gates.gate1, 'одобрен 2026-12-04')
+  assert.equal(payload.gates.gate2, 'не открыт')
+  assert.equal(payload.sessionName, 'две сессии')
+  assert.equal(payload.warnings.length, 1)
+  // Пустой ввод — дефолты, панель ничего не падает.
+  const empty = statusPayload({})
+  assert.deepEqual(empty.progress, { slicesDone: 0, slicesTotal: 0, tasksDone: 0, tasksTotal: 0, currentTask: '' })
+
+  const message = await buildStageMessage({
+    stage: 'build',
+    specDir: 'context/spec/001-demo',
+    topic: 'Демо',
+    specsDir: 'context/spec',
+    specQuote: quote,
+  })
+  assert.match(message, /◆ 006-ui · sliced/)
+  assert.match(message, /Status: Draft/)
+})
+
+await test('status-ui: панель и маршрут объявлены в пакете', async () => {
+  const root = new URL('../', import.meta.url)
+  const manifest = JSON.parse(await readFile(new URL('package.json', root), 'utf8'))
+  assert.equal(manifest.exports['./client'], './client.js')
+  assert.ok(manifest.files.includes('client.js'))
+  assert.equal(manifest.dsh.client.platform, 'web')
+  assert.deepEqual(manifest.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-conversation'])
+
+  const client = await readFile(new URL('client.js', root), 'utf8')
+  assert.match(client, /__ModuleLoader__\.load\(\{/)
+  assert.match(client, /id: '@thedronzik\/dspec'/)
+  assert.match(client, /conversation\.composer\.dock/)
+  assert.match(client, /id: 'dspec-status'/)
+  assert.match(client, /\/dspec\/api/)
+  // Действия идут через композер, id сессии в панель не попадает.
+  assert.match(client, /inputActions\.setDraft/)
+  assert.match(client, /inputActions\.submit/)
+  assert.ok(!/session\.id|payload\.id\b/.test(client), 'в панели нет id сессии')
+
+  const host = await readFile(new URL('lib/index.js', root), 'utf8')
+  assert.match(host, /path: '\/dspec\/api'/)
+  assert.match(host, /ctx\.inject\(\['webServer'\]/)
+})
+
+await test('status-ui: маршрут отдаёт payload из файлов и журнала', async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), 'dspec-panel-'))
+  const specDir = path.join(workspace, 'context', 'spec', '006-demo')
+  await mkdir(path.join(workspace, '.dspec', 'sessions'), { recursive: true })
+  await mkdir(specDir, { recursive: true })
+  await writeFile(path.join(specDir, 'functional-spec.md'), [
+    '# Functional Specification: Демо',
+    '',
+    '- **Topic:** Демо-панель',
+    '- **Status:** Draft',
+    '',
+    '- [ ] AC-001 — тест',
+  ].join('\n'), 'utf8')
+  await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: работа [FR-001]**\n  - [ ] T-001 — работа\n', 'utf8')
+  await writeFile(path.join(workspace, '.dspec', 'sessions', 'abc.json'),
+    JSON.stringify({ spec: '006-demo', stage: 'approved' }), 'utf8')
+
+  let route
+  let handler
+  const agent = {
+    session: {
+      header: { id: 'abc', cwd: workspace },
+      title: 'сессия панели',
+      events: [{ type: 'command/run', data: { name: 'dspec', args: 'build' } }],
+    },
+  }
+  const registry = { get: (id) => (id === 'abc' ? agent : undefined) }
+  const ctx = {
+    get: (name) => ({ agents: registry, workingDirectory: { defaultDirectory: workspace } }[name]),
+    effect: () => () => {},
+    on: () => {},
+    inject: (deps, callback) => {
+      callback({ webServer: { register: (value) => { route = value; return () => {} } }, effect: (fn) => fn() })
+    },
+    systemPrompt: { section: () => {} },
+    commands: { register: (definition) => { handler = definition.handler } },
+  }
+  apply(ctx, {})
+  assert.equal(route.path, '/dspec/api')
+  assert.equal(route.kind, 'exact')
+
+  const request = async (url) => {
+    const chunks = []
+    const res = {
+      writeHead: (status, headers) => chunks.push({ status, headers }),
+      end: (body) => chunks.push(JSON.parse(body)),
+    }
+    await route.handler({ method: 'GET', url }, res)
+    return chunks[1]
+  }
+
+  const first = await request('/dspec/api?sessionId=abc')
+  assert.equal(first.ok, true)
+  const payload = first.payload
+  assert.equal(payload.spec, '006-demo')
+  assert.equal(payload.topic, 'Демо-панель')
+  assert.equal(payload.status, 'Draft')
+  assert.equal(payload.sessionName, 'сессия панели')
+  assert.equal(payload.lastCommand, '/dspec build')
+  assert.equal(payload.next, '/dspec build')
+  assert.equal(payload.progress.slicesTotal, 1)
+  assert.equal(payload.report, '')
+
+  // AC-010: статус читается на каждый запрос — приёмка видна без перезапуска.
+  await writeFile(path.join(specDir, 'functional-spec.md'),
+    '# Functional Specification: Демо\n\n- **Status:** Completed\n', 'utf8')
+  const second = await request('/dspec/api?sessionId=abc')
+  assert.equal(second.payload.status, 'Completed')
+
+  // Нет активной спеки: панель говорит об этом, а не падает.
+  await rm(path.join(workspace, '.dspec', 'sessions', 'abc.json'))
+  const third = await request('/dspec/api?sessionId=other')
+  assert.equal(third.ok, true)
+  assert.equal(third.payload.spec, '')
+  assert.equal(third.payload.warnings[0], 'нет активной спеки')
+
+  await rm(workspace, { recursive: true, force: true })
+})
+
 await test('repair: вопросы и текст починки', () => {
   const questions = repairQuestions()
   assert.equal(questions[0].id, 'repair')
@@ -1250,6 +1409,7 @@ await test('build на битой спеке: проблемы и предлож
         : undefined),
       effect: () => () => {},
       on: () => {},
+      inject: () => {},
       systemPrompt: { section: () => {} },
       commands: { register: (definition) => { handler = definition.handler } },
     }
@@ -1328,6 +1488,7 @@ await test('accept с NOT TESTED: диалог и «принять с замеч
         : undefined),
       effect: () => () => {},
       on: () => {},
+      inject: () => {},
       systemPrompt: { section: () => {} },
       commands: { register: (definition) => { handler = definition.handler } },
     }
@@ -1358,6 +1519,7 @@ await test('settings show не спрашивает, пустой settings сп�
         : undefined),
       effect: () => () => {},
       on: () => {},
+      inject: () => {},
       systemPrompt: { section: () => {} },
       commands: { register: (definition) => { handler = definition.handler } },
     }
