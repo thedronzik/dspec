@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="dspec">
+  <defs>
+    <linearGradient id="seal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b8cff"/>
+      <stop offset="1" stop-color="#2fc9b4"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfdff"/>
+      <stop offset="1" stop-color="#e9effb"/>
+    </linearGradient>
+  </defs>
+
+  <!-- frameless mark: transparent canvas, no tile, no border, no rounding on the silhouette -->
+  <path d="M142 40 H336 L392 96 V440 A26 26 0 0 1 366 466 H142 A26 26 0 0 1 116 440 V66 A26 26 0 0 1 142 40 Z"
+        fill="url(#paper)" stroke="#0a1020" stroke-opacity="0.10" stroke-width="3"/>
+  <path d="M336 40 V83 A26 26 0 0 0 362 109 H392 Z" fill="#d3ddf2"/>
+
+  <g>
+    <rect x="154" y="132" width="42" height="42" rx="12" fill="#eef3fc" stroke="#b6c5e2" stroke-width="3"/>
+    <rect x="216" y="146" width="120" height="14" rx="7" fill="#c8d4ec"/>
+    <rect x="154" y="214" width="42" height="42" rx="12" fill="#eef3fc" stroke="#b6c5e2" stroke-width="3"/>
+    <rect x="216" y="228" width="92" height="14" rx="7" fill="#c8d4ec"/>
+    <rect x="154" y="296" width="42" height="42" rx="12" fill="url(#seal)"/>
+    <path d="M165 317 l11 12 l20 -24" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="216" y="310" width="104" height="14" rx="7" fill="#bccbe8"/>
+  </g>
+
+  <circle cx="392" cy="402" r="80" fill="url(#seal)" stroke="#eef3fc" stroke-width="10"/>
+  <path d="M354 402 l28 30 l48 -59" fill="none" stroke="#ffffff" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

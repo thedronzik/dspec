@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="dspec — spec, slices, evidence">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="1" stop-color="#13233f"/>
+    </linearGradient>
+    <linearGradient id="seal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5b8cff"/>
+      <stop offset="1" stop-color="#2fc9b4"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfdff"/>
+      <stop offset="1" stop-color="#e9effb"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#02060f" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="3"/>
+
+  <!-- spec sheet: page with a folded corner -->
+  <g filter="url(#soft)">
+    <path d="M169 104 H314 L361 151 V388 A20 20 0 0 1 341 408 H169 A20 20 0 0 1 149 388 V124 A20 20 0 0 1 169 104 Z" fill="url(#paper)"/>
+    <path d="M314 104 V131 A20 20 0 0 0 334 151 H361 Z" fill="#d3ddf2"/>
+  </g>
+
+  <!-- checklist: FR rows, the last one verified -->
+  <g>
+    <rect x="179" y="166" width="32" height="32" rx="10" fill="#eef3fc" stroke="#b6c5e2" stroke-width="2.5"/>
+    <rect x="231" y="176" width="86" height="12" rx="6" fill="#c8d4ec"/>
+    <rect x="179" y="222" width="32" height="32" rx="10" fill="#eef3fc" stroke="#b6c5e2" stroke-width="2.5"/>
+    <rect x="231" y="232" width="62" height="12" rx="6" fill="#c8d4ec"/>
+    <rect x="179" y="278" width="32" height="32" rx="10" fill="url(#seal)"/>
+    <path d="M188 294 l9 10 l17 -20" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="231" y="288" width="74" height="12" rx="6" fill="#bccbe8"/>
+  </g>
+
+  <!-- acceptance seal: the gate that closes the slice -->
+  <circle cx="354" cy="354" r="57" fill="url(#seal)" stroke="#0a1020" stroke-width="9"/>
+  <path d="M327 354 l20 22 l35 -43" fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

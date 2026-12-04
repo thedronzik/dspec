@@ -9,7 +9,8 @@
     "./client": "./client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
-    "./icon": "./icon.png",
+    "./icon": "./icon-ui.png",
+    "./icon.png": "./icon.png",
     "./package.json": "./package.json"
   },
   "files": [
@@ -19,6 +20,8 @@
     "templates",
     "locale",
     "icon.png",
+    "icon-ui.png",
+    "assets",
     "cordis.patch.yml",
     "README.md",
     "LICENSE"

@@ -933,9 +933,12 @@ await test('PROJECT.md: этапы ссылаются на кэш контекс
 
 await test('метаданные плагина: значок и локали объявлены и на месте', async () => {
   const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.equal(manifest.exports['./icon'], './icon.png')
+  assert.equal(manifest.exports['./icon'], './icon-ui.png')
+  assert.equal(manifest.exports['./icon.png'], './icon.png')
   assert.equal(manifest.exports['./locale/*.json'], './locale/*.json')
   assert.ok(manifest.files.includes('icon.png'), 'icon.png не попадёт в пакет')
+  assert.ok(manifest.files.includes('icon-ui.png'), 'icon-ui.png не попадёт в пакет')
+  assert.ok(manifest.files.includes('assets'), 'assets не попадут в пакет')
   assert.ok(manifest.files.includes('locale'), 'locale не попадёт в пакет')
 
   const icon = await readFile(new URL('../icon.png', import.meta.url))

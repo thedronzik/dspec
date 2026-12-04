@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="icon.png" alt="Логотип dspec" width="128">
+  <img src="assets/banner.svg" alt="dspec — разработка по спецификации для DeepSeek Harness" width="100%">
 </p>
 
 <h1 align="center">dspec</h1>

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" role="img" aria-label="dspec — spec-driven development for DeepSeek Harness">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1020"/>
+      <stop offset="0.55" stop-color="#0d1830"/>
+      <stop offset="1" stop-color="#122140"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5b8cff"/>
+      <stop offset="1" stop-color="#2fc9b4"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#5b8cff" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#5b8cff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fbfdff"/>
+      <stop offset="1" stop-color="#e9effb"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.035"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="320" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="320" rx="20" fill="url(#grid)"/>
+  <ellipse cx="1180" cy="-40" rx="360" ry="300" fill="url(#glow)"/>
+
+  <!-- icon -->
+  <g transform="translate(72 88) scale(0.29)">
+    <rect width="512" height="512" rx="112" fill="#0e1a33"/>
+    <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="3"/>
+    <path d="M169 104 H314 L361 151 V388 A20 20 0 0 1 341 408 H169 A20 20 0 0 1 149 388 V124 A20 20 0 0 1 169 104 Z" fill="url(#paper)"/>
+    <path d="M314 104 V131 A20 20 0 0 0 334 151 H361 Z" fill="#d3ddf2"/>
+    <rect x="179" y="166" width="32" height="32" rx="10" fill="#eef3fc" stroke="#b6c5e2" stroke-width="2.5"/>
+    <rect x="231" y="176" width="86" height="12" rx="6" fill="#c8d4ec"/>
+    <rect x="179" y="222" width="32" height="32" rx="10" fill="#eef3fc" stroke="#b6c5e2" stroke-width="2.5"/>
+    <rect x="231" y="232" width="62" height="12" rx="6" fill="#c8d4ec"/>
+    <rect x="179" y="278" width="32" height="32" rx="10" fill="url(#accent)"/>
+    <path d="M188 294 l9 10 l17 -20" fill="none" stroke="#ffffff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="231" y="288" width="74" height="12" rx="6" fill="#bccbe8"/>
+    <circle cx="354" cy="354" r="57" fill="url(#accent)" stroke="#0e1a33" stroke-width="9"/>
+    <path d="M327 354 l20 22 l35 -43" fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+
+  <!-- wordmark -->
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif">
+    <text x="248" y="158" font-size="74" font-weight="700" fill="#f4f8ff" letter-spacing="-1.5">dspec</text>
+    <text x="250" y="196" font-size="20" fill="#9fb4d8">Spec-driven development for DeepSeek Harness</text>
+    <text x="250" y="228" font-size="18" fill="#6f86ad">spec <tspan fill="#5b8cff">→</tspan> slices <tspan fill="#2fc9b4">→</tspan> evidence</text>
+  </g>
+
+  <!-- chips -->
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif" font-size="12.5">
+    <rect x="248" y="256" width="46" height="26" rx="13" fill="#12294a" stroke="#2a4468"/>
+    <text x="271" y="273" fill="#a9c1e6" text-anchor="middle">MIT</text>
+    <rect x="302" y="256" width="86" height="26" rx="13" fill="#12294a" stroke="#2a4468"/>
+    <text x="345" y="273" fill="#a9c1e6" text-anchor="middle">DSH 0.2.x</text>
+    <rect x="396" y="256" width="196" height="26" rx="13" fill="#0f1d33" stroke="#22345a"/>
+    <text x="494" y="273" fill="#8299bd" text-anchor="middle">/dspec new · build · accept</text>
+  </g>
+
+  <!-- workflow: spec -> slices -> accepted on evidence -->
+  <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', sans-serif">
+    <g>
+      <rect x="724" y="150" width="118" height="48" rx="24" fill="#12294a" stroke="#2f4d7e" stroke-width="1.5"/>
+      <text x="783" y="180" font-size="15" fill="#cfe0ff" text-anchor="middle">SPEC</text>
+    </g>
+    <path d="M852 174 h26 m-8 -6 l8 6 l-8 6" fill="none" stroke="#3f5d8c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <rect x="890" y="150" width="132" height="48" rx="24" fill="#161f3c" stroke="#3b3f7d" stroke-width="1.5"/>
+      <text x="956" y="180" font-size="15" fill="#d9d2ff" text-anchor="middle">SLICES</text>
+    </g>
+    <path d="M1032 174 h26 m-8 -6 l8 6 l-8 6" fill="none" stroke="#3f5d8c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g>
+      <rect x="1070" y="150" width="146" height="48" rx="24" fill="#0f2f2a" stroke="#2f7d6b" stroke-width="1.5"/>
+      <text x="1143" y="180" font-size="15" fill="#9ff0d6" text-anchor="middle">ACCEPT ✓</text>
+    </g>
+
+    <!-- gates -->
+    <g font-size="11.5">
+      <rect x="842" y="118" width="38" height="22" rx="11" fill="#0e1a30" stroke="#22345a"/>
+      <text x="861" y="133" fill="#7f92b8" text-anchor="middle">Г1</text>
+      <rect x="1022" y="118" width="38" height="22" rx="11" fill="#0e1a30" stroke="#22345a"/>
+      <text x="1041" y="133" fill="#7f92b8" text-anchor="middle">Г2</text>
+    </g>
+    <text x="783" y="222" font-size="11.5" fill="#5f7396" text-anchor="middle">scope approved</text>
+    <text x="1143" y="222" font-size="11.5" fill="#5f7396" text-anchor="middle">accepted on evidence</text>
+  </g>
+</svg>
