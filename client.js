@@ -10,6 +10,7 @@ window.__ModuleLoader__.load({
   id: '@thedronzik/dspec',
   factory(require) {
     const React = require('react')
+    const { createPortal } = require('react-dom')
     const h = React.createElement
 
     /** Пространство локали и путь маршрута статуса. */
@@ -17,6 +18,8 @@ window.__ModuleLoader__.load({
     const API_PATH = '/dspec/api'
     /** Как часто панель перезапрашивает статус, пока открыта сессия. */
     const POLL_MS = 4000
+    /** Пороги сжатия чипа: full → short → mini (остаётся только кольцо с точкой). */
+    const WIDTH_THRESHOLDS = { full: 720, short: 480 }
     /** Основная кнопка по стадии: единственное действие, подсвеченное заливкой. */
     const PRIMARY_BY_STAGE = {
       sliced: 'build',
@@ -46,11 +49,17 @@ window.__ModuleLoader__.load({
       'gate.notOpen': 'не открыт',
       'warnings': 'Предупреждения',
       'warnings.more': 'ещё',
+      'action.session': 'сессия',
+      'action.switch': 'switch',
+      'action.newSpec': 'новая спека',
+      'action.back': 'назад',
       'action.build': 'build',
       'action.accept': 'accept',
       'action.status': 'status',
       'action.report': 'отчёт',
-      'action.refresh': 'refresh PROJECT.md',
+      'action.refreshShort': '↻',
+      'action.refreshTitle': 'обновить PROJECT.md',
+      'prompt.newSpec': 'какую спеку начинаем?',
       'action.close': 'закрыть',
       'tone.ok': 'всё в порядке',
       'tone.warn': 'есть предупреждения',
@@ -77,11 +86,17 @@ window.__ModuleLoader__.load({
       'gate.notOpen': 'not open',
       'warnings': 'Warnings',
       'warnings.more': 'more',
+      'action.session': 'session',
+      'action.switch': 'switch',
+      'action.newSpec': 'new spec',
+      'action.back': 'back',
       'action.build': 'build',
       'action.accept': 'accept',
       'action.status': 'status',
       'action.report': 'report',
-      'action.refresh': 'refresh PROJECT.md',
+      'action.refreshShort': '↻',
+      'action.refreshTitle': 'refresh PROJECT.md',
+      'prompt.newSpec': 'which spec do we start?',
       'action.close': 'close',
       'tone.ok': 'all good',
       'tone.warn': 'has warnings',
@@ -100,6 +115,19 @@ window.__ModuleLoader__.load({
       return body.payload ?? null
     }
 
+    /**
+     * Снимок применяется, только если он не старше показанного.
+     * Запросы нумеруются по запуску: опоздавший старый ответ с меньшим номером
+     * не перезаписывает более свежий снимок.
+     */
+    function pickLatest(current, seq, next) {
+      const previous = current !== null && typeof current === 'object' ? current : {}
+      const shown = Number.isFinite(previous.seq) ? previous.seq : 0
+      const number = Number.isFinite(seq) ? seq : shown
+      if (number < shown) return previous
+      return { ...next, seq: number }
+    }
+
     /** Короткий номер спеки: `007-praki-…` → `007`, `demo` → `demo`. */
     function specShort(spec) {
       const text = String(spec ?? '')
@@ -108,11 +136,30 @@ window.__ModuleLoader__.load({
       return head === '' ? text : head
     }
 
+    /** Строковое поле снимка: числа и прочие значения не ломают панель. */
+    function textOf(value) {
+      if (typeof value === 'string') return value
+      if (value === null || value === undefined) return ''
+      return String(value)
+    }
+
     /** Снимок всегда полный: панель не падает на пропавшем поле. */
     function normalizePayload(raw) {
       const source = raw !== null && typeof raw === 'object' ? raw : {}
       const progress = source.progress !== null && typeof source.progress === 'object' ? source.progress : {}
       const gates = source.gates !== null && typeof source.gates === 'object' ? source.gates : {}
+      const specs = Array.isArray(source.specs)
+        ? source.specs
+          .filter((item) => item !== null && typeof item === 'object')
+          .map((item) => ({
+            id: textOf(item.id),
+            topic: textOf(item.topic),
+            stage: textOf(item.stage),
+            status: textOf(item.status),
+            done: item.done === true,
+          }))
+          .filter((item) => item.id.trim() !== '')
+        : []
       return {
         spec: typeof source.spec === 'string' ? source.spec : '',
         topic: typeof source.topic === 'string' ? source.topic : '',
@@ -137,17 +184,57 @@ window.__ModuleLoader__.load({
         lastCommand: typeof source.lastCommand === 'string' ? source.lastCommand : '',
         report: typeof source.report === 'string' ? source.report : '',
         warnings: Array.isArray(source.warnings) ? source.warnings.filter((item) => typeof item === 'string') : [],
+        specs,
       }
     }
 
-    /** Свёрнутая строка: `dspec · 007 · Draft` (+ метка при сбое опроса). */
-    function summaryText(payload, t, stale = false) {
+    /** Уровень чипа по ширине окна: полный, короткий или только значок. */
+    function barLevel(width) {
+      const value = Number.isFinite(width) ? width : WIDTH_THRESHOLDS.full
+      if (value >= WIDTH_THRESHOLDS.full) return 'full'
+      if (value >= WIDTH_THRESHOLDS.short) return 'short'
+      return 'mini'
+    }
+
+    /**
+     * Свёрнутая строка: `007 · Draft` на полном уровне, `007` на коротком,
+     * на мини-уровне текста нет — остаётся кольцо с цветной точкой.
+     */
+    function summaryText(payload, t, stale = false, level = 'full') {
+      if (level === 'mini') return ''
       const hasSpec = payload !== null && payload !== undefined && payload.spec !== ''
-      if (!hasSpec) return `dspec · ${stale ? t('collapsed.noData') : t('collapsed.none')}`
-      const parts = ['dspec', specShort(payload.spec)]
-      if (payload.status !== '') parts.push(payload.status)
+      if (!hasSpec) return stale ? t('collapsed.noData') : t('collapsed.none')
+      const parts = [specShort(payload.spec)]
+      if (level === 'full' && payload.status !== '') parts.push(payload.status)
       if (stale) parts.push(t('collapsed.noData'))
       return parts.join(' · ')
+    }
+
+    /** Геометрия кольца прогресса: радиус 6.5 и длина окружности (2πr). */
+    const RING_RADIUS = 6.5
+    const RING_LENGTH = Math.round(2 * Math.PI * RING_RADIUS * 100) / 100
+
+    /**
+     * Кольцо прогресса для чипа: видимость, доля, штрихи и подпись.
+     * Без прогресса (`null`, `total` = 0, нечисловая доля) кольцо не рисуется:
+     * остаётся только точка. Доля зажата в [0, 1], смещение — остаток дуги.
+     */
+    function ringModel(progress, t) {
+      const word = typeof t === 'function' ? t('label.progress') : 'прогресс'
+      const source = progress !== null && typeof progress === 'object' ? progress : null
+      const total = source === null ? 0 : Number(source.total)
+      const rawRatio = source === null ? Number.NaN : Number(source.ratio)
+      const visible = Number.isFinite(total) && total > 0 && Number.isFinite(rawRatio)
+      if (!visible) return { visible: false, ratio: 0, dasharray: 0, dashoffset: 0, label: '' }
+      const ratio = Math.max(0, Math.min(1, rawRatio))
+      const done = Number.isFinite(Number(source.done)) ? Number(source.done) : 0
+      return {
+        visible: true,
+        ratio,
+        dasharray: RING_LENGTH,
+        dashoffset: Math.round(RING_LENGTH * (1 - ratio) * 100) / 100,
+        label: `${word} ${done}/${Math.round(total)}`,
+      }
     }
 
     /** Значения гейтов словами и значками: и в панели, и в тестах. */
@@ -170,20 +257,27 @@ window.__ModuleLoader__.load({
     }
 
     /** Данные попапа: то, что видно, без React и без файлов. */
-    function popoverModel(payload, t, stale = false) {
+    function popoverModel(payload, t, stale = false, options) {
       const data = normalizePayload(payload)
       const hasSpec = data.spec !== ''
       const gates = gateText(data.gates, t)
       const warnings = data.warnings.slice(0, 2)
+      // Предупреждение про PROJECT.md не прячем за «ещё»: рядом с ним иконка.
+      if (!warnings.some((warning) => warning.includes('PROJECT.md'))) {
+        const projectWarning = data.warnings.find((warning) => warning.includes('PROJECT.md'))
+        if (projectWarning !== undefined) warnings.push(projectWarning)
+      }
       const primary = PRIMARY_BY_STAGE[data.stage] ?? 'status'
       const actions = [
-        { key: 'build', label: t('action.build'), line: '/dspec build' },
-        { key: 'accept', label: t('action.accept'), line: '/dspec accept' },
-        { key: 'status', label: t('action.status'), line: '/dspec' },
-        { key: 'refresh', label: t('action.refresh'), line: '/dspec project refresh' },
+        { key: 'session', label: t('action.session'), kind: 'session', disabled: options?.canStartSession !== true },
+        { key: 'switch', label: t('action.switch'), kind: 'picker' },
+        { key: 'newSpec', label: t('action.newSpec'), kind: 'input' },
+        { key: 'build', label: t('action.build'), line: '/dspec build', kind: 'command' },
+        { key: 'accept', label: t('action.accept'), line: '/dspec accept', kind: 'command' },
+        { key: 'status', label: t('action.status'), line: '/dspec', kind: 'command' },
       ]
       if (data.report !== '') {
-        actions.push({ key: 'report', label: t('action.report'), line: `@${data.report}` })
+        actions.push({ key: 'report', label: t('action.report'), line: `@${data.report}`, kind: 'command' })
       }
       return {
         header: {
@@ -210,59 +304,120 @@ window.__ModuleLoader__.load({
           { key: 'gate1', label: t('label.gate1'), icon: gates.gate1.icon, text: gates.gate1.text, tone: gates.gate1.tone },
           { key: 'gate2', label: t('label.gate2'), icon: gates.gate2.icon, text: gates.gate2.text, tone: gates.gate2.tone },
         ],
-        context: [
-          { key: 'project', label: t('label.project'), value: data.project === '' ? t('label.empty') : data.project },
-          { key: 'session', label: t('label.session'), value: data.sessionName === '' ? t('label.empty') : data.sessionName },
-        ],
+        session: {
+          label: t('label.session'),
+          value: data.sessionName === '' ? t('label.empty') : data.sessionName,
+        },
+        picker: { specs: data.specs, empty: data.specs.length === 0 },
         actions: actions.map((action) => ({ ...action, primary: action.key === primary })),
       }
     }
 
+    /**
+     * Позиция попапа від rect чипа: раскрытие влево, правый край по правому краю
+     * чипа, низ — над чипом с зазором 6 px. Ширина не больше 320 и не больше
+     * окна минус 24 px, left зажат в [12, innerWidth - width - 12].
+     * Неконечные числа заменяются защитными значениями: панель не падает.
+     */
+    function popoverPlacement({ trigger, viewport, preferredWidth } = {}) {
+      const source = trigger !== null && typeof trigger === 'object' ? trigger : {}
+      const screen = viewport !== null && typeof viewport === 'object' ? viewport : {}
+      const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback)
+      const viewportWidth = finite(screen.width, 320)
+      const viewportHeight = finite(screen.height, 640)
+      const triggerTop = finite(source.top, viewportHeight)
+      const triggerRight = finite(source.right, viewportWidth)
+      const wanted = finite(preferredWidth, 320)
+      const width = Math.max(0, Math.min(wanted, Math.max(0, viewportWidth - 24)))
+      const maxLeft = Math.max(12, viewportWidth - width - 12)
+      const left = Math.min(Math.max(triggerRight - width, 12), maxLeft)
+      const bottom = viewportHeight - triggerTop + 6
+      const maxHeight = Math.max(0, Math.round(viewportHeight * 0.6))
+      return { left, bottom, width, maxHeight }
+    }
+
+    /**
+     * Стили чипа, которые не выразить инлайн-объектом: hover, focus-visible,
+     * active и открытое состояние. Живут одним тегом в document.head.
+     */
+    const panelCss = [
+      '.dspec-chip{border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-secondary);transition:background .12s}',
+      '@media (hover:hover){.dspec-chip:hover{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-secondary)}}',
+      '.dspec-chip:active{background:var(--dsw-alias-interactive-bg-active)}',
+      '.dspec-chip:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
+      ".dspec-chip[aria-expanded='true']{background:var(--dsw-alias-interactive-bg-hover)}",
+    ].join('\n')
+
     const styles = {
-      wrapper: { position: 'relative' },
+      wrapper: { position: 'relative', display: 'flex', justifyContent: 'flex-end' },
       bar: {
-        borderTop: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-layer-1)',
+        alignItems: 'center',
+        background: 'transparent',
+        borderRadius: 'var(--dsw-radius-sm)',
+        border: 'none',
         color: 'var(--dsw-alias-label-secondary)',
-        font: '11px/1.45 ui-sans-serif, system-ui, sans-serif',
-        padding: '4px 10px',
+        display: 'inline-flex',
+        font: '12px/18px ui-sans-serif, system-ui, sans-serif',
+        gap: '4px',
+        marginLeft: 'auto',
+        minHeight: '28px',
+        padding: '3px 8px',
       },
       head: {
         alignItems: 'center',
         background: 'transparent',
         border: 'none',
+        borderRadius: 'inherit',
         color: 'inherit',
         cursor: 'pointer',
         display: 'flex',
         font: 'inherit',
         gap: '6px',
+        justifyContent: 'center',
+        minHeight: '28px',
+        minWidth: '28px',
         overflow: 'hidden',
-        padding: '2px 0',
+        padding: 0,
         textAlign: 'left',
         whiteSpace: 'nowrap',
-        width: '100%',
       },
       name: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600 },
       summary: { overflow: 'hidden', textOverflow: 'ellipsis' },
       dot: { borderRadius: '50%', display: 'inline-block', height: '7px', width: '7px' },
-      popover: {
+      // Кольцо прогресса — квадрат 16×16, внутри которого абсолютно стоит точка.
+      ring: {
+        alignItems: 'center',
+        display: 'inline-flex',
+        flex: 'none',
+        height: '16px',
+        justifyContent: 'center',
+        position: 'relative',
+        width: '16px',
+      },
+      ringDot: {
+        borderRadius: '50%',
+        display: 'inline-block',
+        height: '7px',
+        left: '50%',
         position: 'absolute',
-        bottom: '100%',
-        left: 0,
-        right: 'auto',
+        top: '50%',
+        transform: 'translate(-50%, -50%)',
+        width: '7px',
+      },
+      popover: {
+        // Попап живёт в document.body: fixed не зависит от containing block
+        // композера, координаты приходят из popoverPlacement.
+        position: 'fixed',
         zIndex: 30,
-        width: '360px',
-        minWidth: '320px',
-        maxWidth: '92vw',
-        marginBottom: '6px',
+        width: '320px',
         maxHeight: '60vh',
         overflowY: 'auto',
         background: 'var(--dsw-alias-bg-layer-1)',
-        border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '8px',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
+        border: '0.5px solid var(--dsw-alias-border-l3)',
+        borderRadius: 'var(--dsw-radius-xl)',
+        boxShadow: 'var(--dsw-elevation-prominent)',
         font: '11px/1.45 ui-sans-serif, system-ui, sans-serif',
-        padding: '8px 10px',
+        padding: '6px 8px',
         whiteSpace: 'normal',
       },
       popoverHead: { alignItems: 'center', display: 'flex', gap: '6px', marginBottom: '4px' },
@@ -275,7 +430,7 @@ window.__ModuleLoader__.load({
         marginLeft: 'auto',
         padding: '0 2px',
       },
-      group: { marginTop: '6px' },
+      group: { marginTop: '4px' },
       groupTitle: {
         color: 'var(--dsw-alias-label-tertiary)',
         fontSize: '11px',
@@ -284,15 +439,15 @@ window.__ModuleLoader__.load({
       },
       divider: {
         borderTop: '0.5px solid var(--dsw-alias-border-l1)',
-        marginTop: '6px',
-        paddingTop: '6px',
+        marginTop: '4px',
+        paddingTop: '4px',
       },
       row: {
         alignItems: 'center',
         display: 'grid',
         gap: '8px',
         gridTemplateColumns: 'minmax(92px, 38%) 1fr',
-        minHeight: '22px',
+        minHeight: '20px',
       },
       key: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px' },
       value: {
@@ -324,15 +479,58 @@ window.__ModuleLoader__.load({
         marginRight: '6px',
         padding: '0 6px',
       },
-      actions: { display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '8px' },
+      actions: { display: 'flex', marginTop: '8px', overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none' },
+      // marginLeft:auto прижимает ряд вправо, когда кнопки влезают; при переполнении
+      // автоотступ становится нулём, и прокрутка начинается с первой кнопки.
+      actionsRow: { display: 'flex', flex: '0 0 auto', gap: '4px', marginLeft: 'auto' },
+      picker: { display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '8px' },
+      pickerHead: { display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '2px' },
+      pickerList: { display: 'flex', flexDirection: 'column', maxHeight: '132px', overflowY: 'auto' },
+      pickerRow: {
+        background: 'transparent',
+        border: 'none',
+        borderRadius: '4px',
+        color: 'var(--dsw-alias-label-primary)',
+        cursor: 'pointer',
+        display: 'flex',
+        alignItems: 'center',
+        gap: '4px',
+        font: 'inherit',
+        minHeight: '20px',
+        padding: '1px 2px',
+        textAlign: 'left',
+        width: '100%',
+      },
+      pickerId: { color: 'var(--dsw-alias-label-tertiary)', flex: '0 0 auto', fontVariantNumeric: 'tabular-nums' },
+      pickerTopic: {
+        flex: '1 1 auto',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      pickerStage: { color: 'var(--dsw-alias-label-tertiary)', flex: '0 0 auto' },
+      inputLabel: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px', marginBottom: '2px' },
+      input: {
+        background: 'var(--dsw-alias-bg-layer-2)',
+        border: '1px solid var(--dsw-alias-border-l1)',
+        borderRadius: '6px',
+        color: 'var(--dsw-alias-label-primary)',
+        font: 'inherit',
+        padding: '3px 6px',
+        width: '100%',
+        boxSizing: 'border-box',
+      },
       button: {
         background: 'var(--dsw-alias-bg-layer-2)',
         border: '1px solid var(--dsw-alias-border-l1)',
         borderRadius: '6px',
         color: 'var(--dsw-alias-label-primary)',
         cursor: 'pointer',
+        flex: '0 0 auto',
         font: 'inherit',
-        padding: '2px 8px',
+        padding: '2px 6px',
+        whiteSpace: 'nowrap',
       },
       buttonPrimary: {
         background: 'var(--dsw-alias-brand-primary)',
@@ -340,8 +538,10 @@ window.__ModuleLoader__.load({
         color: 'var(--dsw-alias-bg-layer-1)',
         borderRadius: '6px',
         cursor: 'pointer',
+        flex: '0 0 auto',
         font: 'inherit',
-        padding: '2px 8px',
+        padding: '2px 6px',
+        whiteSpace: 'nowrap',
       },
       warn: { color: 'var(--dsw-alias-state-warn-primary)', marginTop: '6px' },
       error: { color: 'var(--dsw-alias-state-error-primary)', marginTop: '6px' },
@@ -354,6 +554,44 @@ window.__ModuleLoader__.load({
       error: 'var(--dsw-alias-state-error-primary)',
     }
 
+    /**
+     * Кольцо прогресса вокруг цветной точки чипа: SVG 16×16
+     * (`viewBox="0 0 16 16"`), фоновая окружность и дуга выполненного.
+     * Без прогресса SVG не рисуется — остаётся одна точка в контейнере 16×16.
+     */
+    function Ring({ model, children }) {
+      if (model.visible !== true) return h('span', { style: styles.ring }, children)
+      return h('span', { style: styles.ring },
+        h('svg', {
+          width: 16,
+          height: 16,
+          viewBox: '0 0 16 16',
+          role: 'img',
+          'aria-label': model.label,
+        },
+        h('circle', {
+          cx: 8,
+          cy: 8,
+          r: 6.5,
+          fill: 'none',
+          stroke: 'var(--dsw-alias-border-l1)',
+          strokeWidth: 2,
+        }),
+        h('circle', {
+          cx: 8,
+          cy: 8,
+          r: 6.5,
+          fill: 'none',
+          stroke: 'var(--dsw-alias-brand-primary)',
+          strokeWidth: 2,
+          strokeDasharray: model.dasharray,
+          strokeDashoffset: model.dashoffset,
+          strokeLinecap: 'round',
+          transform: 'rotate(-90 8 8)',
+        })),
+        children)
+    }
+
     /** Строка группы: подпись слева, значение справа в табличной колонке. */
     function Row({ name, value, title }) {
       return h('div', { style: styles.row },
@@ -361,13 +599,30 @@ window.__ModuleLoader__.load({
         h('span', { style: styles.value, title: title ?? undefined }, value))
     }
 
-    /** Попап: шапка, предупреждения, сводка, гейты, контекст и кнопки. */
-    function Popover({ model, view, t, run, close }) {
+    /** Попап: шапка, строка сессии, предупреждения, сводка, гейты и кнопки. */
+    function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh }) {
+      // Ряд кнопок заменяется списком спек или полем ввода темы.
+      const [mode, setMode] = React.useState('actions')
+      const [draft, setDraft] = React.useState('')
       const sections = []
       if (model.warnings.items.length > 0) {
         sections.push(h('div', { key: 'warn', style: styles.warn },
           h('div', { style: styles.groupTitle }, t('warnings')),
-          ...model.warnings.items.map((warning, index) => h('div', { key: `w${index}` }, warning)),
+          ...model.warnings.items.map((warning, index) => h('div', {
+            key: `w${index}`,
+            style: { display: 'flex', alignItems: 'flex-start', gap: '4px' },
+          },
+          h('span', { style: { flex: '1 1 auto', minWidth: 0 } }, warning),
+          // Иконка обновления только рядом с предупреждением про PROJECT.md.
+          warning.includes('PROJECT.md')
+            ? h('button', {
+              type: 'button',
+              style: { ...styles.button, flex: '0 0 auto', padding: '0 4px' },
+              title: t('action.refreshTitle'),
+              'aria-label': t('action.refreshTitle'),
+              onClick: () => act({ kind: 'command', line: '/dspec project refresh' }),
+            }, t('action.refreshShort'))
+            : null)),
           model.warnings.more > 0
             ? h('div', null, `${t('warnings.more')} ${model.warnings.more}`)
             : null))
@@ -381,16 +636,25 @@ window.__ModuleLoader__.load({
             title: model.topic,
           }),
         ]
-        if (model.checks !== '') facts.push(h(Row, { key: 'checks', name: t('label.checks'), value: model.checks }))
+        if (model.checks !== '') {
+          facts.push(h(Row, {
+            key: 'checks',
+            name: t('label.checks'),
+            value: model.checks,
+            title: model.checks,
+          }))
+        }
         if (model.progress !== null) {
           const current = model.progress.current === '' ? '' : ` · ${model.progress.current}`
+          const fullText = `${model.progress.text}${current}`
           facts.push(h(Row, {
             key: 'progress',
             name: t('label.progress'),
             value: h('span', null,
               h('span', { style: styles.barOuter },
                 h('span', { style: { ...styles.barInner, display: 'block', width: `${Math.round(model.progress.ratio * 100)}%` } })),
-              h('span', null, ` ${model.progress.text}${current}`)),
+              h('span', null, ` ${fullText}`)),
+            title: fullText,
           }))
         }
         sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
@@ -402,70 +666,185 @@ window.__ModuleLoader__.load({
             value: h('span', null,
               h('span', { style: { color: TONE_COLOR[gate.tone], marginRight: '4px' } }, gate.icon),
               h('span', null, gate.text)),
-          }))))
-        sections.push(h('div', { key: 'context', style: { ...styles.group, ...styles.divider } },
-          ...model.context.map((item) => h(Row, {
-            key: item.key,
-            name: item.label,
-            value: item.value,
-            title: item.value,
+            title: gate.text,
           }))))
       }
       if (view.error !== '' && !model.hasSpec) {
         sections.push(h('div', { key: 'error', style: styles.error }, view.error))
       }
-      return h('div', {
+      // Действие ряда: список спек и ввод темы раскрываются внутри попапа.
+      const chooseAction = (action) => {
+        if (action.kind === 'picker') {
+          // Список спек мог устареть за цикл опроса: обновляем перед показом.
+          refresh?.()
+          setMode('picker')
+          return
+        }
+        if (action.kind === 'input') {
+          refresh?.()
+          setMode('input')
+          return
+        }
+        act(action)
+      }
+      const chooseSpec = (spec) => {
+        run(`/dspec switch ${spec.id}`)
+        close()
+      }
+      const submitNewSpec = () => {
+        const topic = draft.trim()
+        if (topic === '') return
+        run(`/dspec new ${topic}`)
+        close()
+      }
+      const back = h('button', {
+        type: 'button',
+        style: styles.button,
+        onClick: () => setMode('actions'),
+      }, t('action.back'))
+      const actionArea = mode === 'picker'
+        ? h('div', { style: styles.picker },
+          h('div', { style: styles.pickerHead }, back),
+          model.picker.empty
+            ? h('div', { style: styles.groupTitle }, t('label.empty'))
+            : h('div', { style: styles.pickerList }, ...model.picker.specs.map((spec) => h('button', {
+              key: spec.id,
+              type: 'button',
+              style: styles.pickerRow,
+              onClick: () => chooseSpec(spec),
+            },
+            h('span', { style: styles.pickerId }, spec.id),
+            h('span', { style: styles.pickerTopic, title: spec.topic }, ` · ${spec.topic === '' ? t('label.empty') : spec.topic}`),
+            h('span', { style: styles.pickerStage }, ` · ${spec.stage === '' ? t('label.empty') : spec.stage}`)))))
+        : mode === 'input'
+          ? h('div', { style: styles.picker },
+            h('div', { style: styles.pickerHead }, back),
+            h('label', { style: styles.inputLabel, htmlFor: 'dspec-new-spec' }, t('prompt.newSpec')),
+            h('input', {
+              id: 'dspec-new-spec',
+              type: 'text',
+              autoFocus: true,
+              value: draft,
+              style: styles.input,
+              'aria-label': t('prompt.newSpec'),
+              onChange: (event) => setDraft(event.target.value),
+              onKeyDown: (event) => {
+                if (event.key !== 'Enter') return
+                event.preventDefault?.()
+                submitNewSpec()
+              },
+            }))
+          : h('div', { style: styles.actions },
+            h('div', { style: styles.actionsRow },
+              ...model.actions.map((action) => h('button', {
+                key: action.key,
+                type: 'button',
+                style: action.primary ? styles.buttonPrimary : styles.button,
+                disabled: action.disabled === true,
+                onClick: () => chooseAction(action),
+              }, action.label))))
+      const element = h('div', {
+        ref: popoverRef,
         role: 'dialog',
         'aria-label': 'dspec',
-        style: styles.popover,
+        style: placement === null || placement === undefined
+          ? styles.popover
+          : { ...styles.popover, ...placement },
       },
       h('div', { style: styles.popoverHead },
+        // Цветная точка — первая, как в свёрнутой строке чипа.
+        h('span', { style: { ...styles.dot, background: TONE_COLOR[model.header.tone] }, 'aria-hidden': 'true' }),
         h('span', { style: styles.name }, 'dspec'),
         h('span', null, model.header.id === '' ? t('collapsed.none') : `· ${model.header.id}`),
         model.header.status !== '' ? h('span', null, `· ${model.header.status}`) : null,
-        h('span', { style: { ...styles.dot, background: TONE_COLOR[model.header.tone] } }),
         h('button', { type: 'button', style: styles.close, 'aria-label': t('action.close'), onClick: close }, '×')),
+      // AC-020: строка сессии — сразу под заголовком, выше всех разделов.
+      h('div', { key: 'session-row', style: styles.group },
+        h(Row, {
+          name: model.session.label,
+          value: model.session.value,
+          title: model.session.value,
+        })),
       ...sections,
-      h('div', { style: styles.actions },
-        ...model.actions.map((action) => h('button', {
-          key: action.key,
-          type: 'button',
-          style: action.primary ? styles.buttonPrimary : styles.button,
-          onClick: () => run(action.line),
-        }, action.label))))
+      actionArea)
+      // Композер — containing block для fixed-потомков, поэтому вне document.body
+      // fixed-попап позиционируется от композера и может вылезти за окно.
+      if (typeof document === 'undefined' || document.body === null || document.body === undefined) return element
+      return createPortal(element, document.body)
     }
 
     /** Панель: свёрнутая строка, попап над композером. */
-    function SpecBar({ sessionId, inputActions, t }) {
+    function SpecBar({ sessionId, inputActions, t, uiWorkspace }) {
       const [open, setOpen] = React.useState(false)
-      const [view, setView] = React.useState({ payload: null, stale: false, error: '' })
+      const [view, setView] = React.useState({ payload: null, stale: false, error: '', seq: 0 })
       const rootRef = React.useRef(null)
       const headRef = React.useRef(null)
+      const popoverRef = React.useRef(null)
+      // Номер запущенного запроса и внеочередной перезапрос после действия.
+      const requestSeq = React.useRef(0)
+      const reloadRef = React.useRef(null)
+      const [placement, setPlacement] = React.useState(null)
+      const [width, setWidth] = React.useState(
+        () => (typeof window === 'undefined' ? WIDTH_THRESHOLDS.full : window.innerWidth),
+      )
+
+      // Координаты попапа считаются от rect чипа в координатах окна: попап
+      // в портале, поэтому containing block композера на него не влияет.
+      const measure = () => {
+        const rect = headRef.current?.getBoundingClientRect?.()
+        if (rect === null || rect === undefined) return
+        const windowWidth = typeof window === 'undefined' ? 320 : window.innerWidth
+        const windowHeight = typeof window === 'undefined' ? 640 : window.innerHeight
+        setPlacement(popoverPlacement({
+          trigger: { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left },
+          viewport: { width: windowWidth, height: windowHeight },
+          preferredWidth: 320,
+        }))
+      }
 
       React.useEffect(() => {
         const controller = new AbortController()
         let alive = true
         const load = async () => {
+          requestSeq.current += 1
+          const seq = requestSeq.current
           try {
             const payload = await fetchStatus(sessionId ?? '', controller.signal)
-            if (alive) setView({ payload, stale: false, error: '' })
+            // Ответ применяется, только если это по-прежнему последний запуск.
+            if (alive && seq === requestSeq.current) {
+              setView((current) => pickLatest(current, seq, { payload, stale: false, error: '' }))
+            }
           } catch (error) {
-            if (!alive || controller.signal.aborted) return
-            setView((previous) => ({
-              payload: previous.payload,
+            if (!alive || controller.signal.aborted || seq !== requestSeq.current) return
+            setView((current) => pickLatest(current, seq, {
+              payload: current.payload,
               stale: true,
               error: String(error?.message ?? error),
             }))
           }
         }
+        // AC-019: после действия из попапа снимок запрашивается сразу,
+        // не дожидаясь очередного цикла POLL_MS.
+        reloadRef.current = () => {
+          void load()
+        }
         void load()
         const timer = setInterval(load, POLL_MS)
         return () => {
           alive = false
+          reloadRef.current = null
           clearInterval(timer)
           controller.abort()
         }
       }, [sessionId])
+
+      // Ширина окна задаёт уровень чипа: full → short → mini.
+      React.useEffect(() => {
+        if (typeof window === 'undefined') return undefined
+        const onResize = () => setWidth(window.innerWidth)
+        window.addEventListener('resize', onResize)
+        return () => window.removeEventListener('resize', onResize)
+      }, [])
 
       React.useEffect(() => {
         if (!open) return undefined
@@ -476,7 +855,10 @@ window.__ModuleLoader__.load({
           }
         }
         const onPointer = (event) => {
-          if (rootRef.current !== null && !rootRef.current.contains(event.target)) setOpen(false)
+          const target = event?.target
+          const insideRoot = rootRef.current !== null && rootRef.current.contains(target)
+          const insidePopover = popoverRef.current !== null && popoverRef.current.contains(target)
+          if (!insideRoot && !insidePopover) setOpen(false)
         }
         document.addEventListener('keydown', onKey)
         document.addEventListener('pointerdown', onPointer)
@@ -486,19 +868,65 @@ window.__ModuleLoader__.load({
         }
       }, [open])
 
-      const model = popoverModel(view.payload, t, view.stale)
-      const line = summaryText(view.payload, t, view.stale)
+      React.useEffect(() => {
+        if (!open) return undefined
+        let frame = 0
+        const schedule = () => {
+          if (typeof requestAnimationFrame !== 'function') {
+            measure()
+            return
+          }
+          if (frame !== 0) cancelAnimationFrame(frame)
+          frame = requestAnimationFrame(() => {
+            frame = 0
+            measure()
+          })
+        }
+        measure()
+        window.addEventListener('resize', schedule)
+        // capture: ловит прокрутку любого контейнера вокруг чипа.
+        window.addEventListener('scroll', schedule, true)
+        return () => {
+          if (frame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame)
+          window.removeEventListener('resize', schedule)
+          window.removeEventListener('scroll', schedule, true)
+        }
+      }, [open])
+
+      const model = popoverModel(view.payload, t, view.stale, {
+        canStartSession: typeof uiWorkspace?.startSession === 'function',
+      })
+      const level = barLevel(width)
+      const line = summaryText(view.payload, t, view.stale, level)
 
       // Действие кладёт строку в композер и отправляет её обычным путём:
       // разбор команды остаётся целиком на стороне DSH.
+      const scheduleReload = () => {
+        // Сразу — чтобы не ждать опроса; повторно — когда хост успел разобрать
+        // команду, иначе ответ приходит со снимком прежней спеки (AC-019).
+        reloadRef.current?.()
+        if (typeof setTimeout === 'function') setTimeout(() => reloadRef.current?.(), 900)
+      }
       const run = (value) => {
         if (inputActions === undefined) return
         inputActions.setDraft(value)
         inputActions.submit()
+        scheduleReload()
       }
       const close = () => {
         setOpen(false)
         headRef.current?.focus()
+      }
+      // «Сессия» открывает новую пустую сессию DSH и закрывает попап;
+      // остальные действия по-прежнему кладут команду в композер.
+      const act = (action) => {
+        if (action.kind === 'session') {
+          uiWorkspace?.startSession?.(undefined)
+          reloadRef.current?.()
+          close()
+          return
+        }
+        run(action.line)
       }
 
       return h('div', { ref: rootRef, style: styles.wrapper },
@@ -506,24 +934,55 @@ window.__ModuleLoader__.load({
           h('button', {
             ref: headRef,
             type: 'button',
+            className: 'dspec-chip',
             style: styles.head,
+            'aria-label': t('collapsed.hint'),
             'aria-expanded': open,
             'aria-haspopup': 'dialog',
             title: t('collapsed.hint'),
-            onClick: () => setOpen(!open),
+            onClick: () => {
+              // Первый замер — до открытия: попап сразу рисуется на месте,
+              // без кадра в левом верхнем углу.
+              if (!open) measure()
+              setOpen(!open)
+            },
           },
-          h('span', { style: { ...styles.dot, background: TONE_COLOR[model.header.tone] } }),
-          h('span', { style: styles.summary }, line))),
-        open ? h(Popover, { model, view, t, run, close }) : null)
+          h(Ring, { model: ringModel(model.progress, t) },
+            h('span', {
+              style: { ...styles.ringDot, background: TONE_COLOR[model.header.tone] },
+              'aria-hidden': 'true',
+            })),
+          line === '' ? null : h('span', { style: styles.summary }, line))),
+        open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload }) : null)
     }
 
     return {
-      inject: ['slots', 'locale'],
+      inject: ['slots', 'locale', 'uiWorkspace'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { ru, en }), 'dspec-panel: dictionaries')
+        // Стили чипа (hover/focus/active) живут одним общим тегом: повторный
+        // apply находит уже вставленный и второй не добавляет.
+        ctx.effect(() => {
+          if (typeof document === 'undefined') return () => {}
+          const selector = 'style[data-plugin-css="@thedronzik/dspec/panel.css"]'
+          let style = document.querySelector(selector)
+          const owned = style === null || style === undefined
+          if (owned) {
+            style = document.createElement('style')
+            style.dataset.plugin = '@thedronzik/dspec'
+            style.dataset.pluginCss = '@thedronzik/dspec/panel.css'
+            style.textContent = panelCss
+            document.head.append(style)
+          }
+          return () => {
+            if (owned) style.remove()
+          }
+        }, 'dspec-panel: styles')
         const t = ctx.locale.bind(NS)
+        // uiWorkspace: кнопка «сессия» открывает новую пустую сессию DSH.
+        const workspace = ctx.get('uiWorkspace')
         // Замыкание: t доступен компоненту без лишних props слота.
-        const Panel = (props) => h(SpecBar, { ...props, t })
+        const Panel = (props) => h(SpecBar, { ...props, t, uiWorkspace: workspace })
         ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
           name: 'conversation.composer.dock',
           id: 'dspec-status',
@@ -531,7 +990,21 @@ window.__ModuleLoader__.load({
         }, Panel))
       },
       // Чистые функции для тестов: без React, без DSH и без сети.
-      __panel: { specShort, normalizePayload, summaryText, gateText, popoverModel, styles, dictionaries: { ru, en } },
+      __panel: {
+        specShort,
+        normalizePayload,
+        summaryText,
+        barLevel,
+        ringModel,
+        gateText,
+        popoverModel,
+        popoverPlacement,
+        pickLatest,
+        WIDTH_THRESHOLDS,
+        styles,
+        panelCss,
+        dictionaries: { ru, en },
+      },
     }
   },
 })

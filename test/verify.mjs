@@ -14,7 +14,7 @@ import vm from 'node:vm'
 
 import { nextIndex, slugify, transliterate } from '../lib/slug.js'
 import { parseTaskLink, taskLinkSlug } from '../lib/links.js'
-import { createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, readSessionState, safeSessionId, sessionStatePath, sessionStates, stateForSpec, writeSessionState, writeState } from '../lib/state.js'
+import { allTasksDone, createSpec, deriveStage, listSpecs, markSpecCompleted, matchSpec, readSessionState, safeSessionId, sessionStatePath, sessionStates, stateForSpec, writeSessionState, writeState } from '../lib/state.js'
 import {
   STAGE_ASSETS,
   approvalIsStale,
@@ -32,6 +32,7 @@ import {
   stageWithReport,
   completedMismatchWarning,
   missingAcceptArtifacts,
+  orderSpecs,
 } from '../lib/index.js'
 import { buildStep, checksFor, contextSectionText, machineChecks, modelWarning, nextStep, stageOf } from '../lib/router.js'
 import { checkReport, checkReportCoverage, checkSpec, checkTasks, parseSlices, progress, reportStatuses } from '../lib/checks.js'
@@ -191,6 +192,63 @@ await test('deriveStage: approved сильнее файлов', async () => {
   await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
   await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n')
   assert.equal(await deriveStage(spec.specDir, { stage: 'approved' }), 'approved')
+})
+
+await test('deriveStage: отчёт при открытых задачах не делает спеку verified', async () => {
+  const workspace = path.join(tmp, 'ws-report-open')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Отчёт и задачи', '# {{TOPIC}}')
+  await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
+  await writeFile(
+    path.join(spec.specDir, 'tasks.md'),
+    '- [ ] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n  - [ ] T-002 — осталось\n',
+  )
+  await writeFile(path.join(spec.specDir, 'verification-report.md'), '# report')
+  // Отчёт есть, но задача открыта: панель не должна предлагать приёмку.
+  assert.equal(await deriveStage(spec.specDir, {}), 'implemented')
+  assert.equal(stageWithReport('implemented', true, allTasksDone('- [x] T-001\n- [ ] T-002\n')), 'implemented')
+  await writeFile(path.join(spec.specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n')
+  assert.equal(await deriveStage(spec.specDir, {}), 'verified')
+  assert.equal(stageWithReport('implemented', true, allTasksDone('- [x] T-001\n')), 'verified')
+  // Отчёт без задач вообще: стадия не выше sliced.
+  await writeFile(path.join(spec.specDir, 'tasks.md'), '')
+  assert.equal(await deriveStage(spec.specDir, {}), 'sliced')
+})
+
+await test('задачи [-]: перенесено на приёмку не держит стадию', async () => {
+  const workspace = path.join(tmp, 'ws-deferred')
+  await mkdir(workspace, { recursive: true })
+  const spec = await createSpec(workspace, 'context/spec', 'Перенесено', '# {{TOPIC}}')
+  await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
+  const tasksFile = path.join(spec.specDir, 'tasks.md')
+  await writeFile(tasksFile, '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n  - [-] T-002 — перенесено\n')
+  const tasksText = await readFile(tasksFile, 'utf8')
+  const { slices } = parseSlices(tasksText)
+  assert.equal(slices[0].tasks[1].done, true)
+  assert.equal(slices[0].tasks[1].deferred, true)
+  const { tasksDone, tasksTotal, currentTask } = progress(tasksText)
+  assert.equal(tasksDone, 2)
+  assert.equal(tasksTotal, 2)
+  assert.equal(currentTask, null)
+  assert.equal(allTasksDone(tasksText), true)
+  // Перенесённые задачи без единого `[x]` тоже закрывают работы; маркер `*` допустим.
+  assert.equal(allTasksDone('* [-] T-001 — перенесено\n'), true)
+  assert.equal(allTasksDone('* [x] T-001 — сделано\n'), true)
+  assert.equal(allTasksDone('* [ ] T-001 — открыто\n'), false)
+  assert.equal(allTasksDone(''), false)
+  await writeFile(path.join(spec.specDir, 'verification-report.md'), '# report')
+  assert.equal(await deriveStage(spec.specDir, {}), 'verified')
+  assert.equal(stageWithReport('implemented', true, allTasksDone(tasksText)), 'verified')
+})
+
+await test('цитата этапа берёт стадию спеки, а не имя команды', async () => {
+  const source = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8')
+  // Шаг и цитата считаются по стадии спеки: `build`/`verify` — команды, не стадии.
+  assert.ok(source.includes('nextFor(specDir, specStage)'), 'шаг считается по стадии спеки')
+  assert.ok(source.includes('stage: specStage'), 'цитата строится по стадии спеки')
+  assert.equal(nextStepFor('build').step, 'done')
+  // Проверка не запускается при открытых задачах: иначе круг build ↔ verify.
+  assert.ok(source.includes('if (allTasksDone(tasksText))'), 'verify только при закрытых задачах')
 })
 
 await test('artifactsHash: правка меняет отпечаток', async () => {
@@ -883,7 +941,7 @@ await test('markSpecCompleted: Status в спеке становится Complet
   assert.match(await readFile(file, 'utf8'), /- \*\*Status:\*\* Completed/)
 })
 
-await test('одобрение на verified: ручная правка отменяет приёмку и удаляет отчёт', async () => {
+await test('одобрение на verified: ручная правка отменяет приёмку и метит отчёт устаревшим', async () => {
   const workspace = path.join(tmp, 'ws-stale-verified')
   await mkdir(workspace, { recursive: true })
   const spec = await createSpec(workspace, 'context/spec', 'Поздняя правка', '# {{TOPIC}}')
@@ -902,10 +960,18 @@ await test('одобрение на verified: ручная правка отме
   const stateFile = '.dspec/state.json'
   await writeState(workspace, stateFile, state)
   await invalidateStaleApproval({ workspace, stateFile, specDir: spec.specDir, state })
-  assert.equal(existsSync(path.join(spec.specDir, 'verification-report.md')), false)
+  // Отчёт остаётся на диске, но помечен устаревшим: стадия его не учитывает,
+  // а verify перезапишет файл и вернёт свежесть.
+  assert.equal(existsSync(path.join(spec.specDir, 'verification-report.md')), true)
   const saved = JSON.parse(await readFile(path.join(workspace, stateFile), 'utf8'))
   assert.equal(saved.stage, 'sliced')
   assert.equal('approvalHash' in saved, false)
+  assert.equal(typeof saved.reportStaleAt, 'string')
+  assert.equal(await deriveStage(spec.specDir, saved), 'sliced')
+  // Новее отметки — отчёт снова рабочий.
+  const fresh = { ...saved, reportStaleAt: new Date(Date.now() - 60_000).toISOString() }
+  await writeFile(path.join(spec.specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — тест [Agent: reviewer]\n')
+  assert.equal(await deriveStage(spec.specDir, fresh), 'verified')
 })
 
 await test('reportStatuses: FAIL и NOT TESTED попадают в незакрытые', () => {
@@ -1132,7 +1198,9 @@ await test('промпты: ключевые маркеры и бюджет', as
   const dir = new URL('../prompts/', import.meta.url)
   let total = 0
   for (const name of await readdir(dir)) total += (await readFile(new URL(name, dir))).length
-  assert.ok(total <= 31203, `prompts ${total} > 31203`)
+  // Предел — защита от распухания промптов; поднят на правило переноса ручных
+  // проверок (`[-]`) и на формат цитаты-сводки (маркер и «дальше» внутри неё).
+  assert.ok(total <= 32500, `prompts ${total} > 32500`)
 })
 
 await test('status-ui: статус, цитата и payload', async () => {
@@ -1152,10 +1220,26 @@ await test('status-ui: статус, цитата и payload', async () => {
     progress: { slicesDone: 1, slicesTotal: 3 },
   })
   assert.match(quote, /^> ◆ 006-ui · sliced$/m)
-  assert.match(quote, /^> Status: Draft · слайсы 1\/3 · дальше \/dspec build$/m)
+  assert.match(quote, /^> Status: Draft · слайсы 1\/3$/m)
+  assert.match(quote, /^> дальше: \/dspec build$/m)
   assert.ok(!quote.includes('<'), 'цитата без HTML')
-  // Порядок строк фиксирован: вторую строку копируют в конец ответа целиком.
-  assert.equal(quote.split('\n').length, 2)
+  // Порядок строк фиксирован: цитату копируют в конец ответа целиком.
+  assert.equal(quote.split('\n').length, 3)
+  const full = formatSpecQuote({
+    spec: '006-ui',
+    stage: 'verify',
+    status: 'Draft',
+    next: '/dspec accept',
+    action: 'принять результат и закрыть',
+    progress: { slicesDone: 9, slicesTotal: 10, tasksDone: 47, tasksTotal: 48 },
+    gates: { gate1: 'approved', gate1At: '2026-12-05', gate2: 'pending' },
+    note: 'DSPEC_BLOCKED: незакрытые задачи T-045',
+  })
+  assert.match(full, /^> Status: Draft · слайсы 9\/10 · задачи 47\/48$/m)
+  assert.match(full, /^> Г1 одобрен 2026-12-05 · Г2 не открыт$/m)
+  assert.match(full, /^> дальше: \/dspec accept — принять результат и закрыть$/m)
+  assert.match(full, /^> DSPEC_BLOCKED: незакрытые задачи T-045$/m)
+  assert.ok(full.trimEnd().endsWith('DSPEC_BLOCKED: незакрытые задачи T-045'), 'маркер — последняя строка цитаты')
   assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft', status: '', next: '', progress: {} }), /Status: не определено/)
 
   const payload = statusPayload({
@@ -1311,6 +1395,130 @@ await test('status-ui: маршрут отдаёт payload из файлов и 
   await rm(workspace, { recursive: true, force: true })
 })
 
+await test('status-ui: no-store и новый снимок после смены state.json', async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), 'dspec-panel-fresh-'))
+  try {
+    const writeSpec = async (dir, topic, tasks) => {
+      const specDir = path.join(workspace, 'context', 'spec', dir)
+      await mkdir(specDir, { recursive: true })
+      await writeFile(path.join(specDir, 'functional-spec.md'), [
+        `# Functional Specification: ${topic}`,
+        '',
+        `- **Topic:** ${topic}`,
+        '- **Status:** Draft',
+      ].join('\n'), 'utf8')
+      await writeFile(path.join(specDir, 'tasks.md'), tasks, 'utf8')
+    }
+    await writeSpec('009-first', 'Первая', '- [ ] **Slice 1: раз [FR-001]**\n  - [ ] T-001 — раз\n')
+    await writeSpec('010-second', 'Вторая', '- [ ] **Slice 1: два [FR-001]**\n  - [ ] T-001 — раз\n  - [ ] T-002 — два\n')
+    await mkdir(path.join(workspace, '.dspec'), { recursive: true })
+    const stateFile = path.join(workspace, '.dspec', 'state.json')
+    await writeFile(stateFile, JSON.stringify({ spec: '009-first', stage: 'sliced' }), 'utf8')
+
+    let route
+    const ctx = {
+      get: (name) => (name === 'workingDirectory' ? { defaultDirectory: workspace } : undefined),
+      effect: () => () => {},
+      on: () => {},
+      inject: (deps, callback) => {
+        callback({ webServer: { register: (value) => { route = value; return () => {} } }, effect: (fn) => fn() })
+      },
+      systemPrompt: { section: () => {} },
+      commands: { register: () => {} },
+    }
+    apply(ctx, {})
+
+    const request = async () => {
+      const chunks = []
+      const res = {
+        writeHead: (status, headers) => chunks.push({ status, headers }),
+        end: (body) => chunks.push(JSON.parse(body)),
+      }
+      await route.handler({ method: 'GET', url: '/dspec/api' }, res)
+      return { status: chunks[0].status, headers: chunks[0].headers, body: chunks[1] }
+    }
+
+    const first = await request()
+    assert.equal(first.status, 200)
+    assert.equal(first.headers['cache-control'], 'no-store')
+    assert.match(first.headers['content-type'], /application\/json/)
+    assert.equal(first.body.payload.spec, '009-first')
+    assert.equal(first.body.payload.topic, 'Первая')
+    assert.equal(first.body.payload.progress.tasksTotal, 1)
+    assert.equal(first.body.payload.progress.slicesTotal, 1)
+
+    // Переключение меняет только state.json: следующий запрос читает его заново.
+    await writeFile(stateFile, JSON.stringify({ spec: '010-second', stage: 'sliced' }), 'utf8')
+    const second = await request()
+    assert.equal(second.headers['cache-control'], 'no-store')
+    assert.equal(second.body.payload.spec, '010-second')
+    assert.equal(second.body.payload.topic, 'Вторая')
+    assert.equal(second.body.payload.progress.tasksTotal, 2)
+    assert.notEqual(second.body.payload.spec, first.body.payload.spec)
+    assert.notEqual(second.body.payload.progress.tasksTotal, first.body.payload.progress.tasksTotal)
+
+    // Исходник: JSON панели пишется с no-store.
+    const hostSource = await readFile(new URL('../lib/index.js', import.meta.url), 'utf8')
+    assert.match(hostSource, /'cache-control': 'no-store'/)
+  } finally {
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
+
+await test('раскладка: specs в панели — незавершённые и одна завершённая', async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), 'dspec-panel-specs-'))
+  try {
+    const writeSpec = async (dir, status, topic) => {
+      const specDir = path.join(workspace, 'context', 'spec', dir)
+      await mkdir(specDir, { recursive: true })
+      await writeFile(path.join(specDir, 'functional-spec.md'), [
+        `# Functional Specification: ${topic}`,
+        '',
+        `- **Topic:** ${topic}`,
+        `- **Status:** ${status}`,
+      ].join('\n'), 'utf8')
+    }
+    await writeSpec('001-draft', 'Draft', 'Первый')
+    await writeSpec('002-done', 'Completed', 'Закрытый')
+    await writeSpec('003-current', 'Draft', 'Текущий')
+
+    let route
+    const ctx = {
+      get: (name) => (name === 'workingDirectory' ? { defaultDirectory: workspace } : undefined),
+      effect: () => () => {},
+      on: () => {},
+      inject: (deps, callback) => {
+        callback({ webServer: { register: (value) => { route = value; return () => {} } }, effect: (fn) => fn() })
+      },
+      systemPrompt: { section: () => {} },
+      commands: { register: () => {} },
+    }
+    apply(ctx, {})
+    const chunks = []
+    const res = {
+      writeHead: (status, headers) => chunks.push({ status, headers }),
+      end: (body) => chunks.push(JSON.parse(body)),
+    }
+    await route.handler({ method: 'GET', url: '/dspec/api' }, res)
+    const payload = chunks[1].payload
+    // Незавершённые по убыванию, затем последняя завершённая.
+    assert.deepEqual(payload.specs.map((spec) => spec.id), ['003', '001', '002'])
+    assert.deepEqual(payload.specs.map((spec) => spec.done), [false, false, true])
+    assert.equal(payload.specs[0].topic, 'Текущий')
+    assert.equal(payload.specs[2].status, 'Completed')
+    assert.equal(payload.specs[2].stage, 'completed')
+
+    // Чистая сортировка: одна завершённая — с наибольшим номером.
+    assert.deepEqual(orderSpecs([
+      { id: '001', done: true },
+      { id: '004', done: false },
+      { id: '003', done: true },
+      { id: '002', done: false },
+    ]).map((spec) => spec.id), ['004', '002', '003'])
+  } finally {
+    await rm(workspace, { recursive: true, force: true })
+  }
+})
 // Панель: client.js грузится в vm с заглушкой React — проверяем чистые функции,
 // без DSH, без сети и без рендеринга.
 const clientSource = await readFile(new URL('../client.js', import.meta.url), 'utf8')
@@ -1330,7 +1538,12 @@ const reactStub = {
   useEffect: () => {},
   useRef: () => ({ current: null }),
 }
-const panel = clientFactory(() => reactStub).__panel
+// createPortal в тестах возвращает элемент: DOM для проверки не нужен.
+const panelModules = {
+  react: reactStub,
+  'react-dom': { createPortal: (element) => element },
+}
+const panel = clientFactory((name) => panelModules[name]).__panel
 const tRu = (key) => panel.dictionaries.ru[key] ?? key
 const tEn = (key) => panel.dictionaries.en[key] ?? key
 
@@ -1339,27 +1552,161 @@ await test('панель: короткий номер и свёрнутая ст
   assert.equal(panel.specShort('demo'), 'demo')
   assert.equal(panel.specShort(''), '')
   const full = panel.normalizePayload({ spec: '007-praki-po-poslednemu-pelizu', status: 'Draft' })
-  assert.equal(panel.summaryText(full, tRu), 'dspec · 007 · Draft')
-  assert.ok(!panel.summaryText(full, tRu).includes('/dspec'))
-  assert.equal(panel.summaryText(null, tRu), 'dspec · нет активной спеки')
-  assert.equal(panel.summaryText(null, tRu, true), 'dspec · нет данных')
+  assert.equal(panel.summaryText(full, tRu), '007 · Draft')
+  assert.equal(panel.summaryText(full, tRu, false, 'full'), '007 · Draft')
+  assert.equal(panel.summaryText(full, tRu, false, 'short'), '007')
+  assert.equal(panel.summaryText(full, tRu, false, 'mini'), '')
+  assert.ok(!panel.summaryText(full, tRu).includes('dspec'))
+  assert.equal(panel.summaryText(null, tRu), 'нет активной спеки')
+  assert.equal(panel.summaryText(null, tRu, true), 'нет данных')
 })
 
-await test('панель: попап над блоком, а не в потоке', () => {
-  assert.equal(panel.styles.popover.position, 'absolute')
-  assert.equal(panel.styles.popover.bottom, '100%')
+await test('панель: ringModel — видимость, дуга и подпись', () => {
+  // Нет прогресса — кольцо не рисуется, подписи нет.
+  const empty = panel.ringModel(null)
+  assert.equal(empty.visible, false)
+  assert.equal(empty.ratio, 0)
+  assert.equal(empty.dasharray, 0)
+  assert.equal(empty.dashoffset, 0)
+  assert.equal(empty.label, '')
+
+  // Ноль выполненных: дуга пустая — смещение равно длине окружности.
+  const zero = panel.ringModel({ done: 0, total: 10, ratio: 0 })
+  assert.equal(zero.visible, true)
+  assert.ok(Math.abs(zero.dasharray - 2 * Math.PI * 6.5) < 0.01, `длина: ${zero.dasharray}`)
+  assert.equal(zero.dasharray, 40.84)
+  assert.equal(zero.dashoffset, zero.dasharray)
+
+  // Половина: смещение — половина дуги, подпись с числами.
+  const half = panel.ringModel({ done: 5, total: 10, ratio: 0.5 })
+  assert.ok(Math.abs(half.dashoffset - half.dasharray / 2) < 0.05)
+  assert.ok(half.label.includes('5/10'), `подпись: ${half.label}`)
+  assert.equal(half.label, 'прогресс 5/10')
+
+  // Всё выполнено: дуга замкнута, смещения нет.
+  const full = panel.ringModel({ done: 10, total: 10, ratio: 1 })
+  assert.equal(full.ratio, 1)
+  assert.equal(full.dashoffset, 0)
+
+  // Доля зажимается в [0, 1].
+  const over = panel.ringModel({ done: 12, total: 10, ratio: 2 })
+  assert.equal(over.ratio, 1)
+  assert.equal(over.dashoffset, 0)
+  const under = panel.ringModel({ done: -1, total: 10, ratio: -1 })
+  assert.equal(under.ratio, 0)
+  assert.equal(under.dashoffset, under.dasharray)
+})
+
+await test('панель: без прогресса кольцо не рисуется', () => {
+  // Нет активной спеки и нет задач: total = 0 — только точка.
+  assert.equal(panel.ringModel({ done: 0, total: 0, ratio: 0 }).visible, false)
+  assert.equal(panel.ringModel({ done: 1, total: 0, ratio: 1 }).visible, false)
+  // Нечисловая доля — тоже без кольца, панель не падает.
+  assert.equal(panel.ringModel({ done: 1, total: 2, ratio: Number.NaN }).visible, false)
+})
+
+await test('панель: в чипе нет «dspec», кольцо и точка есть в разметке', () => {
+  const payload = panel.normalizePayload({ spec: '009-pravki-po-ui', status: 'Draft' })
+  for (const level of ['full', 'short', 'mini']) {
+    assert.ok(!panel.summaryText(payload, tRu, false, level).includes('dspec'), `dspec на уровне ${level}`)
+  }
+  assert.equal(panel.summaryText(payload, tRu, false, 'mini'), '')
+  // «dspec» остаётся в title/aria-label чипа и в шапке попапа.
+  assert.match(clientSource, /aria-label/)
+  assert.match(clientSource, /'aria-label': t\('collapsed\.hint'\)/)
+  assert.match(clientSource, /h\('span', \{ style: styles\.name \}, 'dspec'\)/)
+  assert.ok(tRu('collapsed.hint').includes('dspec'))
+
+  // SVG-кольцо: 16×16, роли, токены, длина дуги и поворот.
+  assert.match(clientSource, /viewBox: '0 0 16 16'/)
+  assert.ok(clientSource.includes('viewBox="0 0 16 16"'), 'нет viewBox="0 0 16 16" в исходнике')
+  assert.match(clientSource, /role: 'img'/)
+  assert.match(clientSource, /--dsw-alias-brand-primary/)
+  assert.match(clientSource, /--dsw-alias-border-l1/)
+  assert.match(clientSource, /transform: 'rotate\(-90 8 8\)'/)
+  // Кольцо используется в разметке чипа, точка — его ребёнок.
+  const chipAt = clientSource.indexOf("className: 'dspec-chip'")
+  const ringAt = clientSource.indexOf('h(Ring, { model: ringModel(model.progress, t) }')
+  assert.ok(chipAt >= 0 && ringAt > chipAt, 'кольца нет в кнопке чипа')
+  assert.ok(clientSource.indexOf('styles.ringDot', ringAt) > ringAt, 'точка не внутри кольца')
+  assert.equal(typeof panel.ringModel, 'function')
+
+  // Контейнер и точка: 16×16 relative, точка центрирована absolute.
+  assert.equal(panel.styles.head.minWidth, '28px')
+  assert.equal(panel.styles.head.minHeight, '28px')
+  assert.equal(panel.styles.ring.width, '16px')
+  assert.equal(panel.styles.ring.height, '16px')
+  assert.equal(panel.styles.ring.position, 'relative')
+  assert.equal(panel.styles.ringDot.position, 'absolute')
+  assert.equal(panel.styles.ringDot.left, '50%')
+  assert.equal(panel.styles.ringDot.top, '50%')
+})
+
+await test('панель: barLevel на границах порогов', () => {
+  assert.equal(panel.WIDTH_THRESHOLDS.full, 720)
+  assert.equal(panel.WIDTH_THRESHOLDS.short, 480)
+  assert.equal(panel.barLevel(1400), 'full')
+  assert.equal(panel.barLevel(720), 'full')
+  assert.equal(panel.barLevel(719), 'short')
+  assert.equal(panel.barLevel(480), 'short')
+  assert.equal(panel.barLevel(479), 'mini')
+  assert.equal(panel.barLevel(360), 'mini')
+  assert.equal(panel.barLevel(Number.NaN), 'full')
+})
+
+await test('панель: попап fixed в портале, а не в потоке', () => {
+  assert.equal(panel.styles.popover.position, 'fixed')
+  assert.equal(panel.styles.popover.left, undefined)
+  assert.equal(panel.styles.popover.right, undefined)
+  assert.equal(panel.styles.popover.bottom, undefined)
+  assert.equal(panel.styles.popover.minWidth, undefined)
+  assert.equal(panel.styles.popover.maxWidth, undefined)
+  assert.equal(panel.styles.popover.width, '320px')
   assert.equal(panel.styles.popover.maxHeight, '60vh')
   assert.equal(panel.styles.popover.overflowY, 'auto')
-  assert.equal(panel.styles.popover.width, '360px')
-  assert.equal(panel.styles.popover.minWidth, '320px')
-  assert.equal(panel.styles.popover.maxWidth, '92vw')
-  assert.equal(panel.styles.popover.right, 'auto')
-  assert.match(clientSource, /aria-expanded/)
+  // Попап рендерится в document.body через createPortal: композер —
+  // containing block для fixed-потомков, внутри него попап обрезается.
+  assert.match(clientSource, /require\('react-dom'\)/)
+  assert.match(clientSource, /createPortal\(element, document\.body\)/)
   assert.match(clientSource, /role: 'dialog'/)
+  assert.match(clientSource, /aria-expanded/)
+})
+
+await test('панель: popoverPlacement держит попап в окне', () => {
+  assert.equal(typeof panel.popoverPlacement, 'function')
+  // Узкое окно 360: справа остаётся отступ 12, ширина не больше 336.
+  const narrow = panel.popoverPlacement({
+    trigger: { top: 600, right: 350, bottom: 628, left: 200 },
+    viewport: { width: 360, height: 720 },
+    preferredWidth: 320,
+  })
+  assert.ok(narrow.width <= 336, `ширина на 360 px: ${narrow.width}`)
+  assert.ok(narrow.left >= 12, `left на 360 px: ${narrow.left}`)
+  assert.equal(narrow.width, 320)
+  assert.equal(narrow.left, 28)
+  assert.ok(narrow.left + narrow.width <= 360 - 12, 'правый край вышел за окно')
+  assert.equal(narrow.bottom, 720 - 600 + 6)
+  // Широкое окно 1400: ровно 320, правый край по правому краю чипа.
+  const wide = panel.popoverPlacement({
+    trigger: { top: 800, right: 1200, bottom: 828, left: 900 },
+    viewport: { width: 1400, height: 900 },
+    preferredWidth: 320,
+  })
+  assert.equal(wide.width, 320)
+  assert.equal(wide.left, 1200 - 320)
+  assert.ok(wide.left + wide.width <= 1400 - 12, 'правый край вышел за окно')
+  assert.equal(wide.maxHeight, 540)
+  // Защита от неконечных чисел: позиция остаётся числовой и в окне.
+  const broken = panel.popoverPlacement({ trigger: {}, viewport: {}, preferredWidth: Number.NaN })
+  for (const key of ['left', 'bottom', 'width', 'maxHeight']) {
+    assert.ok(Number.isFinite(broken[key]), `${key} не число`)
+  }
+  assert.ok(broken.left >= 12)
+  assert.ok(broken.left + broken.width <= 320 - 12)
 })
 
 await test('панель: компактная типографика и табличные строки', () => {
-  assert.match(panel.styles.bar.font, /11px/)
+  assert.match(panel.styles.bar.font, /12px/)
   assert.match(panel.styles.popover.font, /11px/)
   assert.equal(panel.styles.key.fontSize, '11px')
   assert.equal(panel.styles.value.fontSize, '11px')
@@ -1368,11 +1715,73 @@ await test('панель: компактная типографика и таб�
   assert.equal(panel.styles.value.textOverflow, 'ellipsis')
   assert.equal(panel.styles.value.whiteSpace, 'nowrap')
   assert.match(panel.styles.divider.borderTop, /^0\.5px solid/)
+  assert.equal(panel.styles.divider.marginTop, '4px')
+  assert.equal(panel.styles.divider.paddingTop, '4px')
+  assert.equal(panel.styles.popover.padding, '6px 8px')
+  assert.equal(panel.styles.group.marginTop, '4px')
   assert.equal(panel.styles.groupTitle.fontSize, '11px')
   assert.equal(panel.styles.groupTitle.fontWeight, 500)
   assert.equal(panel.styles.barOuter.height, '4px')
-  assert.equal(panel.styles.row.minHeight, '22px')
+  assert.equal(panel.styles.row.minHeight, '20px')
   assert.match(clientSource, /title: title \?\? undefined/)
+  // Полный текст обрезаемых значений доступен подсказкой.
+  assert.match(clientSource, /title: model\.checks/)
+  assert.match(clientSource, /title: fullText/)
+})
+
+await test('панель: чип скруглён и без жёсткой рамки, wrapper прижат вправо', () => {
+  assert.equal(panel.styles.bar.borderTop, undefined)
+  assert.equal(panel.styles.bar.border, 'none')
+  assert.equal(panel.styles.bar.background, 'transparent')
+  assert.equal(panel.styles.bar.borderRadius, 'var(--dsw-radius-sm)')
+  assert.equal(panel.styles.bar.minHeight, '28px')
+  assert.equal(panel.styles.bar.display, 'inline-flex')
+  assert.equal(panel.styles.bar.alignItems, 'center')
+  assert.equal(panel.styles.bar.gap, '4px')
+  assert.equal(panel.styles.bar.padding, '3px 8px')
+  assert.equal(panel.styles.bar.marginLeft, 'auto')
+  assert.match(panel.styles.bar.font, /^12px\/18px/)
+  // Объект из vm-песочницы: сверяем поля, а не прототип.
+  assert.equal(panel.styles.wrapper.position, 'relative')
+  assert.equal(panel.styles.wrapper.display, 'flex')
+  assert.equal(panel.styles.wrapper.justifyContent, 'flex-end')
+  // Кнопка-чип растягивалась на всю строку и не наследовала скругление.
+  assert.equal(panel.styles.head.width, undefined)
+  assert.equal(panel.styles.head.padding, 0)
+  assert.equal(panel.styles.head.whiteSpace, 'nowrap')
+  assert.equal(panel.styles.head.borderRadius, 'inherit')
+})
+
+await test('панель: panelCss даёт hover, focus-visible и открытое состояние', () => {
+  assert.equal(typeof panel.panelCss, 'string')
+  for (const rule of [
+    '.dspec-chip:hover',
+    '.dspec-chip:active',
+    '.dspec-chip:focus-visible',
+    ".dspec-chip[aria-expanded='true']",
+  ]) {
+    assert.ok(panel.panelCss.includes(rule), `нет правила ${rule}`)
+  }
+  assert.ok(panel.panelCss.includes('--dsw-alias-interactive-bg-hover'), 'нет подсветки наведения')
+  assert.ok(panel.panelCss.includes('--dsw-alias-interactive-bg-active'), 'нет подсветки нажатия')
+  assert.ok(panel.panelCss.includes('--dsw-radius-sm'), 'нет скругления чипа')
+  assert.ok(panel.panelCss.includes('@media (hover:hover)'), 'hover без media не нужен')
+  assert.ok(!panel.panelCss.includes('--dsw-elevation-prominent'), 'тень — у попапа, не у чипа')
+})
+
+await test('панель: попап — тень и скругление выпадающей панели', () => {
+  assert.equal(panel.styles.popover.boxShadow, 'var(--dsw-elevation-prominent)')
+  assert.equal(panel.styles.popover.borderRadius, 'var(--dsw-radius-xl)')
+  assert.equal(panel.styles.popover.border, '0.5px solid var(--dsw-alias-border-l3)')
+})
+
+await test('панель: тег стилей один, кнопка помечена классом чипа', () => {
+  assert.match(clientSource, /data-plugin-css/)
+  assert.match(clientSource, /style\[data-plugin-css="@thedronzik\/dspec\/panel\.css"\]/)
+  assert.match(clientSource, /dataset\.plugin = '@thedronzik\/dspec'/)
+  assert.match(clientSource, /dataset\.pluginCss = '@thedronzik\/dspec\/panel\.css'/)
+  assert.match(clientSource, /textContent = panelCss/)
+  assert.match(clientSource, /className: 'dspec-chip'/)
 })
 
 await test('панель: модель попапа, гейты и основная кнопка', () => {
@@ -1397,11 +1806,141 @@ await test('панель: модель попапа, гейты и основн�
   assert.equal(model.gates[1].text, 'не открыт')
   const primary = model.actions.filter((action) => action.primary).map((action) => action.key).join(',')
   assert.equal(primary, 'build')
+  // AC-008: «новая сессия» — первое действие ряда, не команда композера.
+  assert.equal(model.actions[0].key, 'session')
+  assert.equal(model.actions[0].kind, 'session')
+  assert.equal(model.actions[0].label, tRu('action.session'))
+  assert.equal(model.actions[0].disabled, true, 'без uiWorkspace кнопка disabled')
+  assert.equal(model.actions[0].primary, false)
+  // Переключение и новая спека раскрываются внутри попапа, команд не шлют.
+  assert.equal(model.actions[1].key, 'switch')
+  assert.equal(model.actions[1].kind, 'picker')
+  assert.equal(model.actions[1].label, tRu('action.switch'))
+  assert.equal(model.actions[2].key, 'newSpec')
+  assert.equal(model.actions[2].kind, 'input')
+  assert.equal(model.actions[2].label, tRu('action.newSpec'))
+  for (const action of model.actions.slice(3)) {
+    assert.equal(action.kind, 'command', `действие ${action.key}: kind`)
+  }
+  // Длинной кнопки refresh PROJECT.md больше нет: обновление — в предупреждении.
+  assert.equal(model.actions.some((action) => action.key === 'refresh'), false)
+  // Сессия — отдельная строка под заголовком, массива context больше нет.
+  assert.deepEqual({ ...model.session }, { label: tRu('label.session'), value: 'панель 007' })
+  assert.equal(model.context, undefined)
+  const enabled = panel.popoverModel(payload, tRu, false, { canStartSession: true })
+  assert.equal(enabled.actions[0].disabled, false)
+  assert.equal(enabled.actions.filter((action) => action.primary).map((action) => action.key).join(','), 'build')
+  assert.equal(panel.popoverModel(payload, tRu, false, {}).actions[0].disabled, true)
+  assert.equal(tEn('action.session'), 'session')
   const en = panel.popoverModel(payload, tEn)
   assert.equal(en.gates[0].text, 'approved 2026-12-05')
   assert.equal(en.gates[1].text, 'not open')
+  assert.equal(en.actions[0].label, 'session')
+  assert.equal(en.actions[1].label, 'switch')
+  assert.equal(en.actions[2].label, 'new spec')
+  // Отчёт добавляет ещё одно действие — тоже команда.
+  const withReport = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'sliced', report: 'r.md' }), tRu)
+  assert.equal(withReport.actions.length, 7)
+  assert.equal(withReport.actions[6].key, 'report')
+  assert.equal(withReport.actions[6].kind, 'command')
   const verified = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'verified' }), tRu)
   assert.equal(verified.actions.filter((action) => action.primary).map((action) => action.key).join(','), 'accept')
+})
+
+await test('панель: строка сессии второй строкой под заголовком', () => {
+  const model = panel.popoverModel(panel.normalizePayload({
+    spec: '010',
+    sessionName: 'сессия 010',
+    warnings: ['предупреждение'],
+    topic: 'Тема',
+  }), tRu)
+  assert.deepEqual({ ...model.session }, { label: tRu('label.session'), value: 'сессия 010' })
+  assert.equal(model.context, undefined)
+  // Пустое имя сессии — локаль «нет».
+  const empty = panel.popoverModel(panel.normalizePayload({ spec: '010' }), tRu)
+  assert.deepEqual({ ...empty.session }, { label: tRu('label.session'), value: tRu('label.empty') })
+  // Разметка: строка сессии идёт сразу после шапки и выше разделов (sections).
+  const elementAt = clientSource.indexOf("const element = h('div'")
+  const headAt = clientSource.indexOf("key: 'session-row'")
+  const sectionsAt = clientSource.indexOf('...sections,')
+  assert.ok(elementAt > 0, 'нет корневого элемента попапа')
+  assert.ok(headAt > elementAt, 'нет строки сессии в попапе')
+  assert.ok(sectionsAt > headAt, 'строка сессии не выше предупреждений и фактов')
+  assert.equal(clientSource.includes("key: 'context'"), false, 'блок context остался в попапе')
+})
+
+await test('панель: список спек, пустой снимок и иконка refresh', () => {
+  // Снимок без массива: пустой список, а не падение.
+  assert.equal(panel.normalizePayload({ specs: 'x' }).specs.length, 0)
+  const specs = panel.normalizePayload({
+    specs: [
+      { id: '010', topic: 'текущая', stage: 'sliced', status: 'Draft', done: false },
+      { id: '009', topic: 42, stage: 'verified', status: 'Draft', done: false },
+      { id: '005', topic: 'завершённая', stage: 'completed', status: 'Completed', done: true },
+      { topic: 'без номера', stage: 'draft' },
+    ],
+  }).specs
+  assert.equal(Array.from(specs, (spec) => spec.id).join(','), '010,009,005')
+  assert.equal(specs[1].topic, '42', 'поля приводятся к строкам')
+  assert.equal(specs[2].done, true)
+  assert.equal(specs[0].done, false)
+  // Порядок даёт host: незавершённые по убыванию, затем последняя завершённая.
+  const model = panel.popoverModel({ specs }, tRu)
+  assert.equal(Array.from(model.picker.specs, (spec) => spec.id).join(','), '010,009,005')
+  assert.equal(model.picker.empty, false)
+  assert.equal(panel.popoverModel({}, tRu).picker.empty, true)
+  assert.equal(panel.popoverModel({ specs: [] }, tRu).picker.empty, true)
+  // Обновление PROJECT.md — иконка в предупреждении, а не строка действий.
+  const warned = panel.popoverModel({
+    spec: '010',
+    warnings: ['PROJECT.md сверх бюджета'],
+  }, tRu)
+  assert.equal(warned.actions.some((action) => action.key === 'refresh'), false)
+  assert.equal(warned.context, undefined)
+  assert.equal(warned.session.value, tRu('label.empty'))
+  assert.match(clientSource, /warning\.includes\('PROJECT\.md'\)/)
+  assert.match(clientSource, /\/dspec project refresh/)
+  assert.match(clientSource, /autoFocus: true/)
+  assert.match(clientSource, /\/dspec switch \$\{spec\.id\}/)
+  assert.match(clientSource, /\/dspec new \$\{topic\}/)
+})
+
+await test('панель: ряд действий в одну строку с горизонтальной прокруткой', () => {
+  const { actions, actionsRow, button, buttonPrimary } = panel.styles
+  assert.equal(actions.display, 'flex')
+  assert.equal(actions.marginTop, '8px')
+  assert.equal(actions.overflowX, 'auto')
+  assert.equal(actions.overflowY, 'hidden')
+  assert.equal(actions.scrollbarWidth, 'none')
+  // Внутренний ряд прижимается вправо автоотступом: при переполнении отступ
+  // становится нулём, и прокрутка начинается с первой кнопки (AC-007).
+  assert.equal(actionsRow.display, 'flex')
+  assert.equal(actionsRow.gap, '4px')
+  assert.equal(actionsRow.marginLeft, 'auto')
+  assert.equal(actionsRow.flex, '0 0 auto')
+  for (const style of [button, buttonPrimary]) {
+    assert.equal(style.padding, '2px 6px')
+    assert.equal(style.whiteSpace, 'nowrap')
+    assert.equal(style.flex, '0 0 auto')
+  }
+  // Кнопка disabled: атрибут, без подмены title.
+  assert.match(clientSource, /disabled: action\.disabled === true/)
+  assert.match(clientSource, /if \(action\.kind === 'session'\)/)
+  assert.match(clientSource, /styles\.actionsRow/)
+})
+
+await test('панель: словари ru и en совпадают по ключам', () => {
+  const ruKeys = Object.keys(panel.dictionaries.ru).sort()
+  const enKeys = Object.keys(panel.dictionaries.en).sort()
+  assert.deepEqual(ruKeys, enKeys)
+  for (const key of ['action.switch', 'action.newSpec', 'action.back', 'prompt.newSpec', 'action.refreshShort', 'action.refreshTitle']) {
+    assert.ok(ruKeys.includes(key), `нет ключа ${key}`)
+  }
+  assert.equal(ruKeys.includes('action.refresh'), false, 'длинный action.refresh удалён')
+  assert.equal(panel.dictionaries.ru['action.session'], 'сессия')
+  assert.equal(panel.dictionaries.en['action.session'], 'session')
+  assert.equal(panel.dictionaries.ru['action.refreshShort'], '↻')
+  assert.equal(panel.dictionaries.en['prompt.newSpec'], 'which spec do we start?')
 })
 
 await test('панель: неполный снимок не роняет попап', () => {
@@ -1411,16 +1950,46 @@ await test('панель: неполный снимок не роняет поп
   const model = panel.popoverModel({}, tRu)
   assert.equal(model.hasSpec, false)
   assert.equal(model.progress, null)
-  assert.equal(model.context[0].value, 'нет')
+  assert.equal(model.session.value, 'нет')
   assert.equal(model.header.tone, 'ok')
 })
 
 await test('панель: сбой опроса сохраняет прежний снимок', () => {
   const payload = panel.normalizePayload({ spec: '007-praki', status: 'Draft' })
-  assert.equal(panel.summaryText(payload, tRu, true), 'dspec · 007 · Draft · нет данных')
+  assert.equal(panel.summaryText(payload, tRu, true), '007 · Draft · нет данных')
   const model = panel.popoverModel(payload, tRu, true)
   assert.equal(model.header.tone, 'error')
   assert.equal(model.header.stale, true)
+})
+
+await test('панель: последний ответ побеждает, действие перезапрашивает снимок', () => {
+  assert.equal(typeof panel.pickLatest, 'function')
+  // Старый ответ с меньшим номером не перезаписывает более свежий снимок.
+  const fresh = { payload: { spec: '010' }, stale: false, error: '', seq: 2 }
+  const older = panel.pickLatest(fresh, 1, { payload: { spec: '009' }, stale: false, error: '' })
+  assert.equal(older, fresh)
+  assert.equal(older.payload.spec, '010')
+  assert.equal(older.seq, 2)
+  // Новый ответ применяется и запоминает свой номер.
+  const next = panel.pickLatest(fresh, 3, { payload: { spec: '011' }, stale: false, error: '' })
+  assert.equal(next.payload.spec, '011')
+  assert.equal(next.seq, 3)
+  // Первый ответ применяется к пустому состоянию.
+  const first = panel.pickLatest({ payload: null, stale: false, error: '' }, 1, { payload: { spec: '009' }, stale: false, error: '' })
+  assert.equal(first.payload.spec, '009')
+  assert.equal(first.seq, 1)
+  // Ошибка сохраняет снимок и тоже не откатывает номер назад.
+  const failed = panel.pickLatest(next, 4, { payload: next.payload, stale: true, error: 'HTTP 500' })
+  assert.equal(failed.payload.spec, '011')
+  assert.equal(failed.stale, true)
+  assert.equal(failed.seq, 4)
+  assert.equal(panel.pickLatest(failed, 3, { payload: { spec: '009' }, stale: false, error: '' }).payload.spec, '011')
+  // AC-019: счётчик запроса растёт, а действия вызывают внеочередной перезапрос.
+  assert.match(clientSource, /requestSeq\.current \+= 1/)
+  assert.match(clientSource, /seq === requestSeq\.current/)
+  assert.match(clientSource, /setView\(\(current\) => pickLatest\(current, seq,/)
+  const reloads = clientSource.match(/reloadRef\.current\?\.\(\)/g) ?? []
+  assert.ok(reloads.length >= 2, `перезапрос после действия не найден: ${reloads.length}`)
 })
 
 await test('repair: вопросы и текст починки', () => {
