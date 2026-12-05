@@ -3,19 +3,19 @@
 <!--
 Формат жёсткий: его парсит плагин.
 - FR-* ставится на слайсе, задачи наследуют.
-- [Agent: <роль>] → library_id: qa/test/review → reviewer, devops/infra → devops, иначе coder.
+- [Agent: {{AGENT_ROLE}}] → library_id: qa/test/review → reviewer, devops/infra → devops, иначе coder.
 - Тест-задача входит в каждый слайс: слайс закрыт ⇒ срез проверен.
 - Слайс закрыт, когда закрыты все его задачи; заголовок переписывает плагин.
 -->
 
-- [ ] **Slice 1: <название, наблюдаемый результат> [FR-001]**
-  > Готово когда: <что можно показать или проверить>
-  > Проверка: <команда / тест / сценарий>
-  - [ ] T-001 — <что сделать> [Agent: coder]
-  - [ ] T-002 — <тест на срез> [Agent: reviewer]
+- [ ] **Slice 1: {{SLICE_RESULT}} [FR-001]**
+  > Готово когда: {{SLICE_DONE}}
+  > Проверка: {{SLICE_CHECK}}
+  - [ ] T-001 — {{TASK_ACTION}} [Agent: coder]
+  - [ ] T-002 — {{SLICE_TEST}} [Agent: reviewer]
 
-- [ ] **Slice 2: <название, наблюдаемый результат> [FR-002]**
-  > Готово когда: <что можно показать или проверить>
-  > Проверка: <команда / тест / сценарий>
-  - [ ] T-003 — <что сделать> [Agent: coder]
-  - [ ] T-004 — <тест на срез> [Agent: reviewer]
+- [ ] **Slice 2: {{SLICE_RESULT}} [FR-002]**
+  > Готово когда: {{SLICE_DONE}}
+  > Проверка: {{SLICE_CHECK}}
+  - [ ] T-003 — {{TASK_ACTION}} [Agent: coder]
+  - [ ] T-004 — {{SLICE_TEST}} [Agent: reviewer]

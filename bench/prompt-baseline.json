@@ -1,0 +1,20 @@
+{
+  "reference": "v1.5.0",
+  "source": "git show v1.5.0:prompts/*.md (2026-12-05)",
+  "v150": { "_kernel.md": 1475, "plan.md": 3786, "build.md": 3065, "verify.md": 6241, "fix.md": 1914 },
+  "budget": {
+    "prompts/_kernel.md": 2300,
+    "prompts/plan.md": 4020,
+    "prompts/build.md": 3359,
+    "prompts/verify.md": 6014,
+    "prompts/fix.md": 1890,
+    "prompts/project.md": 1595,
+    "prompts/manual-tests.md": 973,
+    "prompts/repair.md": 572,
+    "templates/functional-spec.md": 694,
+    "templates/technical-considerations.md": 1095,
+    "templates/tasks.md": 852,
+    "templates/verification-report.md": 977,
+    "templates/project.md": 402
+  }
+}
