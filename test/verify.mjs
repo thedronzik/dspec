@@ -1725,7 +1725,8 @@ await test('панель: компактная типографика и таб�
   assert.equal(panel.styles.row.minHeight, '20px')
   assert.match(clientSource, /title: title \?\? undefined/)
   // Полный текст обрезаемых значений доступен подсказкой.
-  assert.match(clientSource, /title: model\.checks/)
+  // Строки проверок в фактах больше нет: она ушла в предупреждения.
+  assert.equal(clientSource.includes("key: 'checks'"), false)
   assert.match(clientSource, /title: fullText/)
 })
 
@@ -1803,7 +1804,7 @@ await test('панель: модель попапа, гейты и основн�
   assert.equal(model.progress.text, '2/7')
   assert.equal(model.progress.current, 'T-003')
   assert.equal(model.gates[0].text, 'одобрен 2026-12-05')
-  assert.equal(model.gates[1].text, 'не открыт')
+  assert.equal(model.gates[1].text, 'отчёт не открыт')
   const primary = model.actions.filter((action) => action.primary).map((action) => action.key).join(',')
   assert.equal(primary, 'build')
   // AC-008: «новая сессия» — первое действие ряда, не команда композера.
@@ -1834,10 +1835,10 @@ await test('панель: модель попапа, гейты и основн�
   assert.equal(tEn('action.session'), 'session')
   const en = panel.popoverModel(payload, tEn)
   assert.equal(en.gates[0].text, 'approved 2026-12-05')
-  assert.equal(en.gates[1].text, 'not open')
+  assert.equal(en.gates[1].text, 'report not open')
   assert.equal(en.actions[0].label, 'session')
   assert.equal(en.actions[1].label, 'switch')
-  assert.equal(en.actions[2].label, 'new spec')
+  assert.equal(en.actions[2].label, 'new')
   // Отчёт добавляет ещё одно действие — тоже команда.
   const withReport = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'sliced', report: 'r.md' }), tRu)
   assert.equal(withReport.actions.length, 7)
@@ -1939,6 +1940,10 @@ await test('панель: словари ru и en совпадают по клю
   assert.equal(ruKeys.includes('action.refresh'), false, 'длинный action.refresh удалён')
   assert.equal(panel.dictionaries.ru['action.session'], 'сессия')
   assert.equal(panel.dictionaries.en['action.session'], 'session')
+  assert.equal(panel.dictionaries.ru['action.newSpec'], 'new')
+  assert.equal(panel.dictionaries.en['action.newSpec'], 'new')
+  assert.equal(panel.dictionaries.ru['gate.reportMissing'], 'отчёт не открыт')
+  assert.equal(panel.dictionaries.en['gate.reportMissing'], 'report not open')
   assert.equal(panel.dictionaries.ru['action.refreshShort'], '↻')
   assert.equal(panel.dictionaries.en['prompt.newSpec'], 'which spec do we start?')
 })
@@ -1951,7 +1956,109 @@ await test('панель: неполный снимок не роняет поп
   assert.equal(model.hasSpec, false)
   assert.equal(model.progress, null)
   assert.equal(model.session.value, 'нет')
-  assert.equal(model.header.tone, 'ok')
+  assert.equal(model.header.tone, 'neutral')
+})
+
+await test('панель: светофор стадии — тон, форма и подсказка', () => {
+  const headerOf = (stage) => panel.popoverModel(panel.normalizePayload({ spec: '011', stage }), tRu).header
+  const stages = ['draft', 'planned', 'sliced', 'reopened', 'approved', 'implemented', 'verified', 'completed']
+  assert.deepEqual(
+    stages.map((stage) => headerOf(stage).tone),
+    ['neutral', 'neutral', 'warn', 'warn', 'active', 'active', 'warn', 'ok'],
+  )
+  const shapes = ['draft', 'sliced', 'approved', 'implemented', 'verified', 'completed']
+  assert.deepEqual(
+    shapes.map((stage) => headerOf(stage).shape),
+    ['dot', 'dot', 'pulse', 'pulse', 'ring-gap', 'ring-solid'],
+  )
+  // Предупреждения не красят точку: решение принимает стадия (FR-004).
+  const warned = panel.popoverModel(panel.normalizePayload({
+    spec: '011', stage: 'completed', warnings: ['x'],
+  }), tRu)
+  assert.equal(warned.header.tone, 'ok')
+  // Ошибка опроса важнее стадии.
+  const failed = panel.popoverModel(panel.normalizePayload({ spec: '011', stage: 'completed' }), tRu, true)
+  assert.equal(failed.header.tone, 'error')
+  // Подсказка различает ожидание приёмки, запуска и черновик.
+  assert.equal(headerOf('verified').hint, 'стадия: ждёт приёмки')
+  assert.equal(headerOf('draft').hint, 'стадия: черновик')
+  assert.equal(headerOf('sliced').hint, 'стадия: ждёт запуска')
+  assert.equal(headerOf('approved').hint, 'стадия: идут работы')
+  assert.equal(headerOf('completed').hint, 'стадия: закрыто')
+  assert.equal(panel.popoverModel(panel.normalizePayload({}), tRu, true).header.hint, 'нет данных')
+  // Неизвестная стадия не роняет панель.
+  assert.equal(headerOf('unknown').tone, 'neutral')
+  // Закрытая спека показывает Status Completed (AC-014).
+  const completed = panel.popoverModel(panel.normalizePayload({
+    spec: '011', stage: 'completed', status: 'Completed',
+  }), tRu)
+  assert.equal(completed.header.status, 'Completed')
+})
+
+await test('панель: точка светофора — формы и пульсация с reduce-motion', () => {
+  assert.match(panel.panelCss, /\.dspec-dot-pulse\{animation:dspec-dot-pulse/)
+  assert.match(panel.panelCss, /@keyframes dspec-dot-pulse\{0%,100%\{opacity:1\}50%\{opacity:\.4\}\}/)
+  assert.match(panel.panelCss, /\.dspec-dot-ring-gap\{outline:1\.5px solid currentColor;outline-offset:1px\}/)
+  assert.match(panel.panelCss, /\.dspec-dot-ring-solid\{box-shadow:0 0 0 1\.5px currentColor\}/)
+  assert.match(panel.panelCss, /prefers-reduced-motion: reduce\)\{\.dspec-dot-pulse\{animation:none\}\}/)
+  assert.equal(panel.styles.dot.width, '7px')
+  assert.equal(clientSource.includes('className: `dspec-dot dspec-dot-${model.header.shape}`'), true)
+  assert.equal(clientSource.includes("'aria-label': model.header.hint"), true)
+})
+
+await test('панель: гейты — жирные подписи с цветом, без отметок', () => {
+  const model = panel.popoverModel(panel.normalizePayload({
+    spec: '011',
+    stage: 'sliced',
+    gates: { gate1: 'approved', gate1At: '2026-12-05', gate2: 'pending' },
+  }), tRu)
+  // Отметок «✓» и «○» больше нет: только текст, тон и подсказка.
+  assert.equal(model.gates[0].mark, undefined)
+  assert.equal(model.gates[0].icon, undefined)
+  assert.equal(model.gates[0].tone, 'ok')
+  assert.equal(model.gates[0].title, 'Г1: одобрен 2026-12-05')
+  assert.equal(model.gates[1].tone, 'neutral')
+  assert.equal(model.gates[1].text, 'отчёт не открыт')
+  assert.equal(model.gates[1].title, 'Г2: отчёт не открыт')
+  // Устаревшее одобрение красит Г1, сбой опроса — обе подписи (AC-007).
+  const staleApproval = panel.popoverModel(panel.normalizePayload({
+    spec: '011',
+    stage: 'implemented',
+    gates: { gate1: 'approved', gate1At: '2026-12-05', gate2: 'pending' },
+    warnings: ['одобрение устарело: артефакты менялись'],
+  }), tRu)
+  assert.equal(staleApproval.gates[0].tone, 'error')
+  assert.equal(staleApproval.gates[1].tone, 'neutral')
+  const failedGates = panel.popoverModel(panel.normalizePayload({
+    spec: '011', stage: 'sliced', gates: { gate1: 'approved' },
+  }), tRu, true)
+  assert.equal(failedGates.gates[0].tone, 'error')
+  assert.equal(failedGates.gates[1].tone, 'error')
+  assert.equal(clientSource.includes("'aria-label': gate.title"), true)
+  assert.equal(panel.styles.gateLabel.fontWeight, 600)
+  assert.equal(panel.styles.gateLabel.whiteSpace, 'nowrap')
+  assert.equal(panel.styles.headerGates.flex, '0 0 auto')
+  assert.equal(panel.styles.headerText.minWidth, 0)
+  // Блока «Гейты» в разметке попапа больше нет.
+  assert.equal(clientSource.includes("key: 'gates'"), false)
+  assert.match(clientSource, /model\.gates\.map\(\(gate\) => h\('span'/)
+})
+
+await test('панель: проверки уходят в предупреждения, порядок блоков', () => {
+  const model = panel.popoverModel(panel.normalizePayload({
+    spec: '011', stage: 'draft', topic: 'Тема', checks: 'спека не заполнена',
+  }), tRu)
+  assert.equal(model.warnings.items.includes('проверки: спека не заполнена'), true)
+  assert.equal(model.warnings.more, 0)
+  // Без предупреждений и проверок блок пуст — разделитель не рисуется (AC-004).
+  const clean = panel.popoverModel(panel.normalizePayload({ spec: '011', stage: 'sliced' }), tRu)
+  assert.equal(clean.warnings.items.length, 0)
+  assert.match(clientSource, /if \(model\.warnings\.items\.length > 0\)/)
+  // В разметке факты идут выше предупреждений, разделитель — у блока предупреждений.
+  const factsAt = clientSource.indexOf("key: 'facts'")
+  const warnAt = clientSource.indexOf("key: 'warn'")
+  assert.ok(factsAt > 0 && warnAt > 0 && factsAt < warnAt)
+  assert.match(clientSource, /styles\.warn, \.\.\.styles\.divider/)
 })
 
 await test('панель: сбой опроса сохраняет прежний снимок', () => {

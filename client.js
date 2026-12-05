@@ -46,12 +46,18 @@ window.__ModuleLoader__.load({
       'gate.approved': 'одобрен',
       'gate.notApproved': 'не одобрен',
       'gate.reportReady': 'отчёт готов',
-      'gate.notOpen': 'не открыт',
+      'gate.reportMissing': 'отчёт не открыт',
+      'dot.hint.draft': 'стадия: черновик',
+      'dot.hint.wait': 'стадия: ждёт запуска',
+      'dot.hint.gate2': 'стадия: ждёт приёмки',
+      'dot.hint.active': 'стадия: идут работы',
+      'dot.hint.done': 'стадия: закрыто',
+      'dot.hint.error': 'нет данных',
       'warnings': 'Предупреждения',
       'warnings.more': 'ещё',
       'action.session': 'сессия',
       'action.switch': 'switch',
-      'action.newSpec': 'новая спека',
+      'action.newSpec': 'new',
       'action.back': 'назад',
       'action.build': 'build',
       'action.accept': 'accept',
@@ -83,12 +89,18 @@ window.__ModuleLoader__.load({
       'gate.approved': 'approved',
       'gate.notApproved': 'not approved',
       'gate.reportReady': 'report ready',
-      'gate.notOpen': 'not open',
+      'gate.reportMissing': 'report not open',
+      'dot.hint.draft': 'stage: draft',
+      'dot.hint.wait': 'stage: waiting to start',
+      'dot.hint.gate2': 'stage: waiting for acceptance',
+      'dot.hint.active': 'stage: in progress',
+      'dot.hint.done': 'stage: closed',
+      'dot.hint.error': 'no data',
       'warnings': 'Warnings',
       'warnings.more': 'more',
       'action.session': 'session',
       'action.switch': 'switch',
-      'action.newSpec': 'new spec',
+      'action.newSpec': 'new',
       'action.back': 'back',
       'action.build': 'build',
       'action.accept': 'accept',
@@ -238,20 +250,23 @@ window.__ModuleLoader__.load({
     }
 
     /** Значения гейтов словами и значками: и в панели, и в тестах. */
+    /** Гейты: текст, тон и подпись для подсказки; отдельных отметок нет. */
     function gateText(gates, t) {
       const source = gates ?? {}
       const approved = source.gate1 === 'approved'
       const ready = source.gate2 === 'ready'
+      const gate1 = approved ? `${t('gate.approved')} ${source.gate1At}`.trim() : t('gate.notApproved')
+      const gate2 = ready ? t('gate.reportReady') : t('gate.reportMissing')
       return {
         gate1: {
-          icon: approved ? '✓' : '—',
-          text: approved ? `${t('gate.approved')} ${source.gate1At}`.trim() : t('gate.notApproved'),
-          tone: approved ? 'ok' : 'pending',
+          text: gate1,
+          title: `${t('label.gate1')}: ${gate1}`,
+          tone: approved ? 'ok' : 'neutral',
         },
         gate2: {
-          icon: ready ? '✓' : '—',
-          text: ready ? t('gate.reportReady') : t('gate.notOpen'),
-          tone: ready ? 'ok' : 'pending',
+          text: gate2,
+          title: `${t('label.gate2')}: ${gate2}`,
+          tone: ready ? 'ok' : 'neutral',
         },
       }
     }
@@ -267,6 +282,13 @@ window.__ModuleLoader__.load({
         const projectWarning = data.warnings.find((warning) => warning.includes('PROJECT.md'))
         if (projectWarning !== undefined) warnings.push(projectWarning)
       }
+      // Строка проверок — тоже предупреждение, но не вытесняет первые два.
+      if (data.checks !== '') warnings.push(`${t('label.checks')}: ${data.checks}`)
+      const shownWarnings = warnings.filter((warning) => data.warnings.includes(warning)).length
+      const tone = stageTone(data.stage, stale === true)
+      const shape = stageShape(data.stage)
+      // Устаревшее одобрение и сбой опроса красят подписи гейтов в ошибку (FR-003).
+      const approvalStale = data.warnings.some((warning) => warning.startsWith('одобрение устарело'))
       const primary = PRIMARY_BY_STAGE[data.stage] ?? 'status'
       const actions = [
         { key: 'session', label: t('action.session'), kind: 'session', disabled: options?.canStartSession !== true },
@@ -284,11 +306,13 @@ window.__ModuleLoader__.load({
           name: 'dspec',
           id: hasSpec ? specShort(data.spec) : '',
           status: data.status,
-          tone: stale ? 'error' : data.warnings.length > 0 ? 'warn' : 'ok',
+          tone,
+          shape,
+          hint: dotHint(tone, shape, t),
           stale,
         },
         hasSpec,
-        warnings: { items: warnings, more: Math.max(0, data.warnings.length - warnings.length) },
+        warnings: { items: warnings, more: Math.max(0, data.warnings.length - shownWarnings) },
         topic: data.topic,
         checks: data.checks,
         progress: data.progress.tasksTotal > 0
@@ -301,8 +325,8 @@ window.__ModuleLoader__.load({
           }
           : null,
         gates: [
-          { key: 'gate1', label: t('label.gate1'), icon: gates.gate1.icon, text: gates.gate1.text, tone: gates.gate1.tone },
-          { key: 'gate2', label: t('label.gate2'), icon: gates.gate2.icon, text: gates.gate2.text, tone: gates.gate2.tone },
+          { key: 'gate1', label: t('label.gate1'), text: gates.gate1.text, title: gates.gate1.title, tone: stale === true || approvalStale ? 'error' : gates.gate1.tone },
+          { key: 'gate2', label: t('label.gate2'), text: gates.gate2.text, title: gates.gate2.title, tone: stale === true ? 'error' : gates.gate2.tone },
         ],
         session: {
           label: t('label.session'),
@@ -346,6 +370,12 @@ window.__ModuleLoader__.load({
       '.dspec-chip:active{background:var(--dsw-alias-interactive-bg-active)}',
       '.dspec-chip:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
       ".dspec-chip[aria-expanded='true']{background:var(--dsw-alias-interactive-bg-hover)}",
+      // Светофор стадии: формы точки и пульсация во время работ (FR-004).
+      '.dspec-dot-pulse{animation:dspec-dot-pulse 1.2s ease-in-out infinite}',
+      '.dspec-dot-ring-gap{outline:1.5px solid currentColor;outline-offset:1px}',
+      '.dspec-dot-ring-solid{box-shadow:0 0 0 1.5px currentColor}',
+      '@keyframes dspec-dot-pulse{0%,100%{opacity:1}50%{opacity:.4}}',
+      '@media (prefers-reduced-motion: reduce){.dspec-dot-pulse{animation:none}}',
     ].join('\n')
 
     const styles = {
@@ -421,6 +451,18 @@ window.__ModuleLoader__.load({
         whiteSpace: 'normal',
       },
       popoverHead: { alignItems: 'center', display: 'flex', gap: '6px', marginBottom: '4px' },
+      // Левая часть шапки усекается первой, подписи гейтов остаются целиком.
+      headerText: {
+        alignItems: 'center',
+        display: 'flex',
+        flex: '1 1 auto',
+        gap: '6px',
+        minWidth: 0,
+        overflow: 'hidden',
+        whiteSpace: 'nowrap',
+      },
+      headerGates: { display: 'inline-flex', flex: '0 0 auto', gap: '6px' },
+      gateLabel: { fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
       close: {
         background: 'transparent',
         border: 'none',
@@ -549,9 +591,50 @@ window.__ModuleLoader__.load({
     }
 
     const TONE_COLOR = {
-      ok: 'var(--dsw-alias-state-success-primary, #2f9e44)',
+      neutral: 'var(--dsw-alias-label-tertiary)',
       warn: 'var(--dsw-alias-state-warn-primary)',
+      active: 'var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary))',
+      ok: 'var(--dsw-alias-state-success-primary, #2f9e44)',
       error: 'var(--dsw-alias-state-error-primary)',
+    }
+
+    /** Стадия → тон светофора: решение принимает стадия, а не предупреждения. */
+    const STAGE_TONE = {
+      draft: 'neutral',
+      planned: 'neutral',
+      sliced: 'warn',
+      reopened: 'warn',
+      approved: 'active',
+      implemented: 'active',
+      verified: 'warn',
+      completed: 'ok',
+    }
+
+    function stageTone(stage, failed = false) {
+      if (failed === true) return 'error'
+      return STAGE_TONE[stage] ?? 'neutral'
+    }
+
+    /** Стадия → форма точки: пульсация в работах, контуры у приёмки и закрытой. */
+    const STAGE_SHAPE = {
+      approved: 'pulse',
+      implemented: 'pulse',
+      verified: 'ring-gap',
+      completed: 'ring-solid',
+    }
+
+    function stageShape(stage) {
+      return STAGE_SHAPE[stage] ?? 'dot'
+    }
+
+    /** Подпись точки для подсказки: различает ожидание запуска и приёмки. */
+    function dotHint(tone, shape, t) {
+      if (tone === 'error') return t('dot.hint.error')
+      if (shape === 'ring-gap') return t('dot.hint.gate2')
+      if (tone === 'active') return t('dot.hint.active')
+      if (tone === 'ok') return t('dot.hint.done')
+      if (tone === 'warn') return t('dot.hint.wait')
+      return t('dot.hint.draft')
     }
 
     /**
@@ -599,14 +682,40 @@ window.__ModuleLoader__.load({
         h('span', { style: styles.value, title: title ?? undefined }, value))
     }
 
-    /** Попап: шапка, строка сессии, предупреждения, сводка, гейты и кнопки. */
+    /** Попап: шапка, строка сессии, сводка, предупреждения и кнопки. */
     function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh }) {
       // Ряд кнопок заменяется списком спек или полем ввода темы.
       const [mode, setMode] = React.useState('actions')
       const [draft, setDraft] = React.useState('')
       const sections = []
+      // Данные спеки — выше предупреждений (FR-002).
+      if (model.hasSpec) {
+        const facts = [
+          h(Row, {
+            key: 'topic',
+            name: t('label.topic'),
+            value: model.topic === '' ? t('label.empty') : model.topic,
+            title: model.topic,
+          }),
+        ]
+        if (model.progress !== null) {
+          const current = model.progress.current === '' ? '' : ` · ${model.progress.current}`
+          const fullText = `${model.progress.text}${current}`
+          facts.push(h(Row, {
+            key: 'progress',
+            name: t('label.progress'),
+            value: h('span', null,
+              h('span', { style: styles.barOuter },
+                h('span', { style: { ...styles.barInner, display: 'block', width: `${Math.round(model.progress.ratio * 100)}%` } })),
+              h('span', null, ` ${fullText}`)),
+            title: fullText,
+          }))
+        }
+        sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
+      }
+      // Предупреждения — отдельный блок под разделителем, перед действиями.
       if (model.warnings.items.length > 0) {
-        sections.push(h('div', { key: 'warn', style: styles.warn },
+        sections.push(h('div', { key: 'warn', style: { ...styles.warn, ...styles.divider } },
           h('div', { style: styles.groupTitle }, t('warnings')),
           ...model.warnings.items.map((warning, index) => h('div', {
             key: `w${index}`,
@@ -626,48 +735,6 @@ window.__ModuleLoader__.load({
           model.warnings.more > 0
             ? h('div', null, `${t('warnings.more')} ${model.warnings.more}`)
             : null))
-      }
-      if (model.hasSpec) {
-        const facts = [
-          h(Row, {
-            key: 'topic',
-            name: t('label.topic'),
-            value: model.topic === '' ? t('label.empty') : model.topic,
-            title: model.topic,
-          }),
-        ]
-        if (model.checks !== '') {
-          facts.push(h(Row, {
-            key: 'checks',
-            name: t('label.checks'),
-            value: model.checks,
-            title: model.checks,
-          }))
-        }
-        if (model.progress !== null) {
-          const current = model.progress.current === '' ? '' : ` · ${model.progress.current}`
-          const fullText = `${model.progress.text}${current}`
-          facts.push(h(Row, {
-            key: 'progress',
-            name: t('label.progress'),
-            value: h('span', null,
-              h('span', { style: styles.barOuter },
-                h('span', { style: { ...styles.barInner, display: 'block', width: `${Math.round(model.progress.ratio * 100)}%` } })),
-              h('span', null, ` ${fullText}`)),
-            title: fullText,
-          }))
-        }
-        sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
-        sections.push(h('div', { key: 'gates', style: { ...styles.group, ...styles.divider } },
-          h('div', { style: styles.groupTitle }, t('label.gates')),
-          ...model.gates.map((gate) => h(Row, {
-            key: gate.key,
-            name: gate.label,
-            value: h('span', null,
-              h('span', { style: { color: TONE_COLOR[gate.tone], marginRight: '4px' } }, gate.icon),
-              h('span', null, gate.text)),
-            title: gate.text,
-          }))))
       }
       if (view.error !== '' && !model.hasSpec) {
         sections.push(h('div', { key: 'error', style: styles.error }, view.error))
@@ -752,11 +819,26 @@ window.__ModuleLoader__.load({
           : { ...styles.popover, ...placement },
       },
       h('div', { style: styles.popoverHead },
-        // Цветная точка — первая, как в свёрнутой строке чипа.
-        h('span', { style: { ...styles.dot, background: TONE_COLOR[model.header.tone] }, 'aria-hidden': 'true' }),
-        h('span', { style: styles.name }, 'dspec'),
-        h('span', null, model.header.id === '' ? t('collapsed.none') : `· ${model.header.id}`),
-        model.header.status !== '' ? h('span', null, `· ${model.header.status}`) : null,
+        // Цветная точка — первая, как в свёрнутой строке чипа; форма — по стадии.
+        h('span', {
+          className: `dspec-dot dspec-dot-${model.header.shape}`,
+          style: { ...styles.dot, color: TONE_COLOR[model.header.tone], background: 'currentColor' },
+          role: 'img',
+          'aria-label': model.header.hint,
+          title: model.header.hint,
+        }),
+        h('span', { style: styles.headerText },
+          h('span', { style: styles.name }, 'dspec'),
+          h('span', null, model.header.id === '' ? t('collapsed.none') : `· ${model.header.id}`),
+          model.header.status !== '' ? h('span', null, `· ${model.header.status}`) : null),
+        // Гейты — жирные подписи с цветом по состоянию, без кружков и галочек.
+        h('div', { style: styles.headerGates },
+          ...model.gates.map((gate) => h('span', {
+            key: gate.key,
+            style: { ...styles.gateLabel, color: TONE_COLOR[gate.tone] },
+            title: gate.title,
+            'aria-label': gate.title,
+          }, gate.label))),
         h('button', { type: 'button', style: styles.close, 'aria-label': t('action.close'), onClick: close }, '×')),
       // AC-020: строка сессии — сразу под заголовком, выше всех разделов.
       h('div', { key: 'session-row', style: styles.group },
@@ -949,8 +1031,11 @@ window.__ModuleLoader__.load({
           },
           h(Ring, { model: ringModel(model.progress, t) },
             h('span', {
-              style: { ...styles.ringDot, background: TONE_COLOR[model.header.tone] },
-              'aria-hidden': 'true',
+              className: `dspec-dot dspec-dot-${model.header.shape}`,
+              style: { ...styles.ringDot, color: TONE_COLOR[model.header.tone], background: 'currentColor' },
+              role: 'img',
+              'aria-label': model.header.hint,
+              title: model.header.hint,
             })),
           line === '' ? null : h('span', { style: styles.summary }, line))),
         open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload }) : null)
@@ -997,6 +1082,9 @@ window.__ModuleLoader__.load({
         barLevel,
         ringModel,
         gateText,
+        stageTone,
+        stageShape,
+        dotHint,
         popoverModel,
         popoverPlacement,
         pickLatest,
