@@ -224,7 +224,7 @@ window.__ModuleLoader__.load({
         borderTop: '1px solid var(--dsw-alias-border-l1)',
         background: 'var(--dsw-alias-bg-layer-1)',
         color: 'var(--dsw-alias-label-secondary)',
-        font: '12px/1.5 ui-sans-serif, system-ui, sans-serif',
+        font: '11px/1.45 ui-sans-serif, system-ui, sans-serif',
         padding: '4px 10px',
       },
       head: {
@@ -249,8 +249,11 @@ window.__ModuleLoader__.load({
         position: 'absolute',
         bottom: '100%',
         left: 0,
-        right: 0,
+        right: 'auto',
         zIndex: 30,
+        width: '360px',
+        minWidth: '320px',
+        maxWidth: '92vw',
         marginBottom: '6px',
         maxHeight: '60vh',
         overflowY: 'auto',
@@ -258,6 +261,7 @@ window.__ModuleLoader__.load({
         border: '1px solid var(--dsw-alias-border-l1)',
         borderRadius: '8px',
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
+        font: '11px/1.45 ui-sans-serif, system-ui, sans-serif',
         padding: '8px 10px',
         whiteSpace: 'normal',
       },
@@ -272,16 +276,50 @@ window.__ModuleLoader__.load({
         padding: '0 2px',
       },
       group: { marginTop: '6px' },
-      groupTitle: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600, marginBottom: '2px' },
-      row: { display: 'flex', gap: '6px' },
-      key: { minWidth: '72px', opacity: 0.75, flexShrink: 0 },
-      value: { overflowWrap: 'anywhere' },
-      barOuter: { background: 'var(--dsw-alias-bg-layer-2)', borderRadius: '4px', flex: 1, height: '6px', overflow: 'hidden' },
+      groupTitle: {
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '11px',
+        fontWeight: 500,
+        marginBottom: '2px',
+      },
+      divider: {
+        borderTop: '0.5px solid var(--dsw-alias-border-l1)',
+        marginTop: '6px',
+        paddingTop: '6px',
+      },
+      row: {
+        alignItems: 'center',
+        display: 'grid',
+        gap: '8px',
+        gridTemplateColumns: 'minmax(92px, 38%) 1fr',
+        minHeight: '22px',
+      },
+      key: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px' },
+      value: {
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '11px',
+        fontVariantNumeric: 'tabular-nums',
+        minWidth: 0,
+        overflow: 'hidden',
+        textAlign: 'right',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      barOuter: {
+        background: 'var(--dsw-alias-bg-layer-2)',
+        borderRadius: '2px',
+        display: 'inline-block',
+        height: '4px',
+        overflow: 'hidden',
+        verticalAlign: 'middle',
+        width: '64px',
+      },
       barInner: { background: 'var(--dsw-alias-brand-primary)', height: '100%' },
       chip: {
         border: '1px solid var(--dsw-alias-border-l1)',
         borderRadius: '999px',
         display: 'inline-flex',
+        fontSize: '11px',
         gap: '4px',
         marginRight: '6px',
         padding: '0 6px',
@@ -316,11 +354,11 @@ window.__ModuleLoader__.load({
       error: 'var(--dsw-alias-state-error-primary)',
     }
 
-    /** Строка группы: подпись и значение. */
-    function Row({ name, value }) {
+    /** Строка группы: подпись слева, значение справа в табличной колонке. */
+    function Row({ name, value, title }) {
       return h('div', { style: styles.row },
         h('span', { style: styles.key }, name),
-        h('span', { style: styles.value }, value))
+        h('span', { style: styles.value, title: title ?? undefined }, value))
     }
 
     /** Попап: шапка, предупреждения, сводка, гейты, контекст и кнопки. */
@@ -335,27 +373,43 @@ window.__ModuleLoader__.load({
             : null))
       }
       if (model.hasSpec) {
-        const rows = []
-        rows.push(h(Row, { key: 'topic', name: t('label.topic'), value: model.topic === '' ? t('label.empty') : model.topic }))
-        if (model.checks !== '') rows.push(h(Row, { key: 'checks', name: t('label.checks'), value: model.checks }))
-        sections.push(h('div', { key: 'facts', style: styles.group }, ...rows))
+        const facts = [
+          h(Row, {
+            key: 'topic',
+            name: t('label.topic'),
+            value: model.topic === '' ? t('label.empty') : model.topic,
+            title: model.topic,
+          }),
+        ]
+        if (model.checks !== '') facts.push(h(Row, { key: 'checks', name: t('label.checks'), value: model.checks }))
         if (model.progress !== null) {
           const current = model.progress.current === '' ? '' : ` · ${model.progress.current}`
-          sections.push(h('div', { key: 'progress', style: styles.group },
-            h('div', { style: styles.groupTitle }, t('label.progress')),
-            h('div', { style: styles.row },
-              h('div', { style: styles.barOuter },
-                h('div', { style: { ...styles.barInner, width: `${Math.round(model.progress.ratio * 100)}%` } })),
-              h('span', null, `${model.progress.text}${current}`))))
+          facts.push(h(Row, {
+            key: 'progress',
+            name: t('label.progress'),
+            value: h('span', null,
+              h('span', { style: styles.barOuter },
+                h('span', { style: { ...styles.barInner, display: 'block', width: `${Math.round(model.progress.ratio * 100)}%` } })),
+              h('span', null, ` ${model.progress.text}${current}`)),
+          }))
         }
-        sections.push(h('div', { key: 'gates', style: styles.group },
+        sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
+        sections.push(h('div', { key: 'gates', style: { ...styles.group, ...styles.divider } },
           h('div', { style: styles.groupTitle }, t('label.gates')),
-          ...model.gates.map((gate) => h('span', { key: gate.key, style: styles.chip },
-            h('span', null, gate.label),
-            h('span', { style: { color: TONE_COLOR[gate.tone] } }, gate.icon),
-            h('span', null, gate.text)))))
-        sections.push(h('div', { key: 'context', style: styles.group },
-          ...model.context.map((item) => h(Row, { key: item.key, name: item.label, value: item.value }))))
+          ...model.gates.map((gate) => h(Row, {
+            key: gate.key,
+            name: gate.label,
+            value: h('span', null,
+              h('span', { style: { color: TONE_COLOR[gate.tone], marginRight: '4px' } }, gate.icon),
+              h('span', null, gate.text)),
+          }))))
+        sections.push(h('div', { key: 'context', style: { ...styles.group, ...styles.divider } },
+          ...model.context.map((item) => h(Row, {
+            key: item.key,
+            name: item.label,
+            value: item.value,
+            title: item.value,
+          }))))
       }
       if (view.error !== '' && !model.hasSpec) {
         sections.push(h('div', { key: 'error', style: styles.error }, view.error))
