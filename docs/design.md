@@ -28,10 +28,10 @@
 
 | Что вводит пользователь | Что происходит | Что включает |
 |---|---|---|
-| `/dspec new <тема\|ТЗ\|ссылка>` | каталог, спека, техрешение, задачи → `sliced` | три внутренних шага одним ходом |
+| `/dspec new <тема\|ТЗ\|ссылка>` | каталог, спека, техрешение, задачи → `draft` | три внутренних шага одним ходом |
 | `/dspec quick <тема>` | мелкая правка: спека (`Mode: quick`) без техспеки и слайсов → работы → отчёт по AC | проверка спеки, работы, проверка |
 | обычный текст | правка активных артефактов; без активной спеки — создание новой | CR в Change Log, сброс одобрения |
-| `/dspec build` | до `verified`: проверки → одобрение объёма → реализация → проверка AC | Г1, реализацию, проверку AC |
+| `/dspec build` | до `review`: проверки → одобрение объёма → реализация → проверка AC | Г1, реализацию, проверку AC |
 | `/dspec accept` | принять отчёт и закрыть спеку | Г2 |
 | `/dspec` | статус: спеки, стадия, следующий шаг | — |
 | `/dspec switch <id>` | переключить активную спеку | — |
@@ -48,7 +48,7 @@
 | spec | `/dspec new` | `functional-spec.md` |
 | tech | `/dspec new` | `technical-considerations.md` |
 | tasks | `/dspec new` | `tasks.md` |
-| approve | начало `/dspec build` | отпечаток в `.dspec/state.json` |
+| approve | начало `/dspec build` | `stage: working`, `approvedAt` и отпечаток в `context/spec/*/state.json` |
 | implement | после approve | код, `[x]` в `tasks.md` |
 | verify | конец `/dspec build` | `verification-report.md` (AC + ревью) |
 | reconcile | внутри verify | матрица в том же отчёте |
@@ -81,32 +81,36 @@ context/spec/NNN-slug/
 `tasks.md`: считает прогресс и отпечаток объёма; содержимое правят только промпты
 этапов. `todo_write` — зеркало `tasks.md`, а не второй план.
 
-### 4.3 Маркеры этапов
+### 4.3 Итоговая строка этапа
 
 ```text
-DSPEC_DONE: plan | build | verify | fix
-DSPEC_BLOCKED: <причина>
+✓ имя-этапа: done
+■ имя-этапа: blocked — причина
 ```
+
+`имя-этапа` — `plan`, `build`, `verify`, `fix`, `project`, `manual-tests`, `repair`.
 
 ### 4.4 Стадии
 
+Стадия — единственная сущность, вторых словарей («статусов») нет:
+
 ```text
-draft → planned → sliced → approved → implemented → verified → completed
-                     ↑                                    │
-                     └──────────── reopened ←─────────────┘
+draft   ──tasks.md──>  ready  ──[Г1]──>  working  ──отчёт+закрытые задачи──>  review  ──[Г2]──>  done
+                        ↑                                                                        │
+                        └────────────────────────── замечание ────────────────────────────────────┘
 ```
 
 Стадию определяет `deriveStage` (`lib/state.js`) по файлам и состоянию:
-`completed` — решение приёмки, `reopened` — правка после одобрения. `reconcile` —
-часть `verify`.
+`done` — решение приёмки. Старые значения читаются через `normalizeStage`
+(`planned→draft`, `sliced`/`reopened→ready`, `approved`/`implemented→working`,
+`verified→review`, `completed→done`). `reconcile` — часть `verify`.
 
 ### 4.5 Правки и переоткрытие (CR)
 
 | Ситуация | Поведение |
 |---|---|
-| правка на `draft`/`planned`/`sliced` | правим артефакт, стадия не откатывается |
-| после `approved`, но до кода | `reopened`; `/dspec` возвращает в `sliced`, затем повторное одобрение на `build` |
-| после `implemented`/`verified`/`completed` | `reopened` + `CR-NNN`, старый отчёт удаляется |
+| правка на `draft`/`ready` | правим артефакт, стадия не откатывается |
+| после `working`/`review`/`done` | `ready` + `CR-NNN`: снимается `approvalHash`, отчёт помечается устаревшим (`reportStaleAt`) |
 | только текст | запись в `## Change Log`, стадия не меняется |
 | меняется объём | обязательный `SCOPE-CREEP`-разбор в отчёте |
 
@@ -120,15 +124,15 @@ draft → planned → sliced → approved → implemented → verified → compl
 
 | | Г1 «перед кодом» | Г2 «перед закрытием» |
 |---|---|---|
-| Переход | `sliced → approved` | `verified → completed` |
+| Переход | `ready → working` | `review → done` |
 | Вопрос | «Одобрить объём и начать реализацию?» | «Принимаю результат: закрыть спеку?» |
 | Что одобряет | отпечаток `functional-spec.md` + `technical-considerations.md` + `tasks.md` | отчёт с доказательствами и матрицей сверки |
-| Сброс | правка артефактов → отпечаток не совпал → повторное одобрение | правка/CR → `reopened` |
+| Сброс | правка артефактов → отпечаток не совпал → повторное одобрение | правка/CR → `ready` |
 | Команда | `/dspec build` | `/dspec accept` |
 
 Отпечаток не зависит от чекбоксов `[ ]`/`[x]` в `tasks.md` и в AC спеки: это
-прогресс, а не правка объёма. Проверяется на `approved`, `implemented` и
-`verified`; устаревшее одобрение удаляет отчёт. Отчёт с `FAIL`/`NOT TESTED`
+прогресс, а не правка объёма. Проверяется на `working`, `review` и `done`;
+устаревшее одобрение помечает отчёт устаревшим (сам файл не удаляется). Отчёт с `FAIL`/`NOT TESTED`
 закрывает спеку только через `/dspec accept force`. Полное объяснение — `docs/gates.md`.
 
 ### 4.7 Политика результата

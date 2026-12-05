@@ -18,9 +18,27 @@ export async function run({ test }) {
     assert.equal(panel.specShort('007-praki-po-poslednemu-pelizu'), '007')
     assert.equal(panel.specShort('demo'), 'demo')
     assert.equal(panel.specShort(''), '')
-    const full = panel.normalizePayload({ spec: '007-praki-po-poslednemu-pelizu', status: 'Draft' })
-    assert.equal(panel.summaryText(full, tRu), '007 · Draft')
-    assert.equal(panel.summaryText(full, tRu, false, 'full'), '007 · Draft')
+    const full = panel.normalizePayload({ spec: '007-praki-po-poslednemu-pelizu', stage: 'draft' })
+    assert.equal(panel.summaryText(full, tRu), '007 · draft')
+    assert.equal(panel.summaryText(full, tRu, false, 'full'), '007 · draft')
+    // FR-001, AC-003: строка чипа показывает стадию снимка; отдельного статуса
+    // (и документного `Status`) в данных клиента нет, стадию он не пересчитывает.
+    const working = panel.normalizePayload({ spec: '007-praki', stage: 'working', status: 'Draft' })
+    assert.equal(panel.summaryText(working, tRu), '007 · working')
+    assert.ok(!panel.summaryText(working, tRu).includes('Draft'), 'документный Draft в чипе не показывается')
+    assert.equal('status' in working, false, 'в снимке клиента нет поля статуса')
+    // Пустой стадии клиент не придумывает: подставляет draft из normalizePayload.
+    assert.equal(panel.summaryText(panel.normalizePayload({ spec: '007' }), tRu), '007 · draft')
+    // AC-002, AC-003: на одну стадию одна подпись — в чипе и в шапке попапа,
+    // словаря статусов в данных нет: только стадия.
+    for (const stage of ['draft', 'ready', 'working', 'review', 'done']) {
+      const payload = panel.normalizePayload({ spec: '007', stage })
+      assert.equal(panel.summaryText(payload, tRu), `007 · ${stage}`, stage)
+      assert.equal('scenario' in payload, false, `scenario на стадии ${stage}`)
+      assert.equal('status' in payload, false, `status на стадии ${stage}`)
+      assert.equal(panel.popoverModel(payload, tRu).header.stage, stage, stage)
+      assert.equal(panel.popoverModel(payload, tRu).header.scenario, undefined, stage)
+    }
     assert.equal(panel.summaryText(full, tRu, false, 'short'), '007')
     assert.equal(panel.summaryText(full, tRu, false, 'mini'), '')
     assert.ok(!panel.summaryText(full, tRu).includes('dspec'))
@@ -73,7 +91,7 @@ export async function run({ test }) {
   })
 
   await test('панель: в чипе нет «dspec», кольцо и точка есть в разметке', () => {
-    const payload = panel.normalizePayload({ spec: '009-pravki-po-ui', status: 'Draft' })
+    const payload = panel.normalizePayload({ spec: '009-pravki-po-ui' })
     for (const level of ['full', 'short', 'mini']) {
       assert.ok(!panel.summaryText(payload, tRu, false, level).includes('dspec'), `dspec на уровне ${level}`)
     }

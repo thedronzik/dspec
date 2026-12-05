@@ -92,13 +92,50 @@ export async function run({ test }) {
 
     const client = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
     assert.ok(client.length > 10_000, 'client.js не пуст и не урезан')
-    // AC-003: при разбиении lib клиентский бандл не менялся — пин по sha256.
+    // AC-003: пин по sha256; обновлён осознанно в спеке 015 (пять стадий,
+    // без слоя статуса: ни `status`, ни `scenario` в снимке клиента).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, '710c6dccaab4d761d1626fd6b826dab9315f3cf7e922eaa0e1f2fe0b716c56af', 'client.js изменён при разбиении lib')
+    assert.equal(digest, 'a7b26a5ab930729733b6a1a5ee68257517ea133a2c587120704c5d14bd5408d2', 'client.js изменён вне спеки 015')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')
     // Панель не тянет хост-модули из lib: это отдельный бандл клиента.
     assert.ok(!/from '\.\/lib\/index\.js'/.test(client), 'client.js не импортирует lib/index.js')
+  })
+
+  await test('FR-001/AC-003: стадия — одна сущность, поля статуса в снимке нет', async () => {
+    const stateSource = await readFile(new URL('../../lib/state.js', import.meta.url), 'utf8')
+    const statusUi = await readFile(new URL('../../lib/status-ui.js', import.meta.url), 'utf8')
+    const client = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
+    const panel = await readFile(new URL('../../lib/panel.js', import.meta.url), 'utf8')
+    // Пять стадий и миграция старых значений живут в lib/state.js.
+    assert.match(stateSource, /export const STAGES = \['draft', 'ready', 'working', 'review', 'done'\]/)
+    assert.match(stateSource, /export function normalizeStage\(stage\)/)
+    // Таблицы статуса, функции сценарного статуса и поля scenario нет нигде.
+    for (const [name, text] of [['status-ui.js', statusUi], ['client.js', client], ['panel.js', panel]]) {
+      assert.equal(/SCENARIO_STATUS/.test(text), false, `${name}: остался SCENARIO_STATUS`)
+      assert.equal(/scenarioStatus/.test(text), false, `${name}: остался scenarioStatus`)
+      assert.equal(/\bscenario\b/.test(text), false, `${name}: осталось поле scenario`)
+    }
+    // AC-003: документный `Status:` артефакта в снимок не попадает вовсе:
+    // ни параметра statusPayload, ни вызова specStatusAt в панели, ни поля в клиенте.
+    const payloadAt = statusUi.indexOf('export function statusPayload({')
+    assert.ok(payloadAt > 0, 'нет statusPayload')
+    const payloadSource = statusUi.slice(payloadAt, statusUi.indexOf('\n}', payloadAt))
+    assert.equal(/\bstatus\b/.test(payloadSource.replace(/\/\*[\s\S]*?\*\//g, '')), false, 'statusPayload снова знает про status')
+    assert.equal(/specStatusAt/.test(panel), false, 'панель снова читает документный Status')
+    assert.equal(/\bstatus:/.test(client), false, 'клиент снова пробрасывает status')
+    assert.equal(/'label\.status'/.test(client), false, 'в словаре остался ярлык Status')
+    // Снимок панели и список спек отдают stage, а не второй словарь.
+    assert.match(statusUi, /stage: normalizeStage\(stage\),/)
+    assert.match(panel, /from '\.\/status-ui\.js'/)
+    assert.match(panel, /done: stage === 'done',/)
+    // Клиент показывает stage снимка и не пересчитывает стадию сам.
+    assert.match(client, /stage: textOf\(item\.stage\),/)
+    assert.match(client, /parts\.push\(payload\.stage\)/)
+    assert.match(client, /stage: hasSpec \? data\.stage : '',/)
+    // Стадия элемента списка — по state.json самой спеки, не по пустому state.
+    assert.match(panel, /const stage = await stageOfSpec\(dir\)/)
+    assert.equal(/stageFor\(dir, \{\}\)/.test(panel), false, 'стадия списка считается не по своей спеке')
   })
 }

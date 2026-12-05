@@ -3,6 +3,36 @@
 Все заметные изменения dspec. Формат: `## <версия> — <дата>` и список пунктов.
 Несовместимые изменения помечаются `BREAKING:`.
 
+## 1.9.5 — 2026-12-06
+
+- BREAKING: один жизненный цикл вместо «стадия + статус». Стадия — единственная
+  сущность: `draft` (пишутся спека и план), `ready` (план готов, ждёт Г1),
+  `working` (объём одобрен, работы идут), `review` (работы и отчёт готовы, ждёт
+  приёмки), `done` (принято).
+- Слой статуса удалён целиком: нет таблицы `SCENARIO_STATUS`, функции
+  `scenarioStatus`, поля `scenario` и документного `Status` артефакта в снимке
+  панели и в `client.js`. Чип, шапка попапа и список спек показывают `stage`
+  снимка, клиент стадию не пересчитывает. `Status:` из `functional-spec.md`
+  читается только внутри стадий (`stageFromFiles`) и гейта релиза.
+- Старые значения читаются через `normalizeStage` (в `.dspec/sessions/*.json`,
+  `context/spec/*/state.json`, `.dspec/state.json` и `stageFromFiles`):
+  `planned→draft`, `sliced→ready`, `reopened→ready`, `approved→working`,
+  `implemented→working`, `verified→review`, `completed→done`, неизвестное → `draft`.
+- Переходы: `/dspec build` при одобрении пишет `stage: working` (+ `approvedAt`,
+  `approvalHash`), `/dspec accept` на `review` — `stage: done` и `Status: Completed`.
+  Замечание на `working`/`review`/`done` возвращает в `ready`, снимает
+  `approvalHash` и помечает отчёт устаревшим (`reportStaleAt`); отдельной стадии
+  `reopened` нет. Устаревшая правка артефактов тоже возвращает в `ready`.
+- Гейты остаются флагами: Г1 одобрен на `working`/`review`/`done` при `approvedAt`
+  (или `acceptedAt`), в `ready` — нет; Г2 готов при свежем отчёте на `review`/`done`.
+- Финальная цитата этапа печатает стадию (`> **stage** …`) без отдельной строки
+  статуса; прогресс и гейты сохранены.
+- Гейт релиза (`lib/release.js`, `scripts/release.mjs`) считает принятую спеку по
+  `stage: done` — самую свежую по `acceptedAt`, как и раньше по каталогу спек.
+- Промпты: перечень пяти стадий в `_kernel.md`, `fix.md` говорит про `ready`
+  после замечания; бюджеты `bench/prompt-baseline.json` обновлены.
+- Тестов 178 (было 175).
+
 ## 1.9.4 — 2026-12-05
 
 - Заготовки в артефактах — только `{{ИМЯ}}` с латинским именем заглавными;

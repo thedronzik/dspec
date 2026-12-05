@@ -20,4 +20,4 @@
 
 Дальше пользователь повторит `{{COMMAND}}`.
 
-DSPEC_DONE: repair
+✓ repair: done

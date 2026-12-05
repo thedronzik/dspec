@@ -22,11 +22,9 @@ window.__ModuleLoader__.load({
     const WIDTH_THRESHOLDS = { full: 720, short: 480 }
     /** Основная кнопка по стадии: единственное действие, подсвеченное заливкой. */
     const PRIMARY_BY_STAGE = {
-      sliced: 'build',
-      approved: 'build',
-      implemented: 'build',
-      reopened: 'build',
-      verified: 'accept',
+      ready: 'build',
+      working: 'build',
+      review: 'accept',
     }
 
     const ru = {
@@ -34,7 +32,6 @@ window.__ModuleLoader__.load({
       'collapsed.noData': 'нет данных',
       'collapsed.hint': 'dspec: показать панель',
       'label.topic': 'тема',
-      'label.status': 'Status',
       'label.progress': 'прогресс',
       'label.gates': 'Гейты',
       'label.gate1': 'Г1',
@@ -77,7 +74,6 @@ window.__ModuleLoader__.load({
       'collapsed.noData': 'no data',
       'collapsed.hint': 'dspec: show the panel',
       'label.topic': 'topic',
-      'label.status': 'Status',
       'label.progress': 'progress',
       'label.gates': 'Gates',
       'label.gate1': 'G1',
@@ -166,8 +162,8 @@ window.__ModuleLoader__.load({
           .map((item) => ({
             id: textOf(item.id),
             topic: textOf(item.topic),
+            // Стадия — единственное, что показывает список: её считает host.
             stage: textOf(item.stage),
-            status: textOf(item.status),
             done: item.done === true,
           }))
           .filter((item) => item.id.trim() !== '')
@@ -176,7 +172,6 @@ window.__ModuleLoader__.load({
         spec: typeof source.spec === 'string' ? source.spec : '',
         topic: typeof source.topic === 'string' ? source.topic : '',
         stage: typeof source.stage === 'string' && source.stage !== '' ? source.stage : 'draft',
-        status: typeof source.status === 'string' ? source.status : '',
         next: typeof source.next === 'string' ? source.next : '',
         checks: typeof source.checks === 'string' ? source.checks : '',
         progress: {
@@ -209,15 +204,18 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Свёрнутая строка: `007 · Draft` на полном уровне, `007` на коротком,
+     * Свёрнутая строка: `007 · working` на полном уровне, `007` на коротком,
      * на мини-уровне текста нет — остаётся кольцо с цветной точкой.
+     * Стадия берётся из снимка как есть: клиент её не пересчитывает.
      */
     function summaryText(payload, t, stale = false, level = 'full') {
       if (level === 'mini') return ''
       const hasSpec = payload !== null && payload !== undefined && payload.spec !== ''
       if (!hasSpec) return stale ? t('collapsed.noData') : t('collapsed.none')
       const parts = [specShort(payload.spec)]
-      if (level === 'full' && payload.status !== '') parts.push(payload.status)
+      if (level === 'full' && typeof payload.stage === 'string' && payload.stage !== '') {
+        parts.push(payload.stage)
+      }
       if (stale) parts.push(t('collapsed.noData'))
       return parts.join(' · ')
     }
@@ -305,7 +303,8 @@ window.__ModuleLoader__.load({
         header: {
           name: 'dspec',
           id: hasSpec ? specShort(data.spec) : '',
-          status: data.status,
+          // Стадия — ровно значение снимка; отдельного статуса в шапке нет.
+          stage: hasSpec ? data.stage : '',
           tone,
           shape,
           hint: dotHint(tone, shape, t),
@@ -601,13 +600,10 @@ window.__ModuleLoader__.load({
     /** Стадия → тон светофора: решение принимает стадия, а не предупреждения. */
     const STAGE_TONE = {
       draft: 'neutral',
-      planned: 'neutral',
-      sliced: 'warn',
-      reopened: 'warn',
-      approved: 'active',
-      implemented: 'active',
-      verified: 'warn',
-      completed: 'ok',
+      ready: 'warn',
+      working: 'active',
+      review: 'warn',
+      done: 'ok',
     }
 
     function stageTone(stage, failed = false) {
@@ -617,10 +613,9 @@ window.__ModuleLoader__.load({
 
     /** Стадия → форма точки: пульсация в работах, контуры у приёмки и закрытой. */
     const STAGE_SHAPE = {
-      approved: 'pulse',
-      implemented: 'pulse',
-      verified: 'ring-gap',
-      completed: 'ring-solid',
+      working: 'pulse',
+      review: 'ring-gap',
+      done: 'ring-solid',
     }
 
     function stageShape(stage) {
@@ -830,7 +825,7 @@ window.__ModuleLoader__.load({
         h('span', { style: styles.headerText },
           h('span', { style: styles.name }, 'dspec'),
           h('span', null, model.header.id === '' ? t('collapsed.none') : `· ${model.header.id}`),
-          model.header.status !== '' ? h('span', null, `· ${model.header.status}`) : null),
+          model.header.stage !== '' ? h('span', null, `· ${model.header.stage}`) : null),
         // Гейты — жирные подписи с цветом по состоянию, без кружков и галочек.
         h('div', { style: styles.headerGates },
           ...model.gates.map((gate) => h('span', {

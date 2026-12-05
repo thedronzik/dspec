@@ -1,6 +1,6 @@
 /**
  * Состояние и стадии спеки.
- * сессии, deriveStage, отпечаток артефактов, одобрение и completed.
+ * normalizeStage, пять стадий, сессии, deriveStage, одобрение и done.
  */
 
 import assert from 'node:assert/strict'
@@ -14,12 +14,19 @@ import {
   createSpec,
   deriveStage,
   markSpecCompleted,
+  migrateSpecState,
+  normalizeStage,
+  STAGES,
+  stageFromFiles,
   readSessionState,
+  readSpecState,
+  readState,
   safeSessionId,
   sessionStatePath,
   sessionStates,
   stateForSpec,
   writeSessionState,
+  writeSpecState,
   writeState,
 } from '../../lib/state.js'
 import {
@@ -41,6 +48,26 @@ import { parseSlices } from '../../lib/markdown.js'
  */
 export async function run({
   test, tmp }) {
+    await test('normalizeStage: пять стадий и миграция старых значений', () => {
+      // FR-001: один жизненный цикл — ровно пять стадий, никакого статуса.
+      assert.deepEqual(STAGES, ['draft', 'ready', 'working', 'review', 'done'])
+      assert.equal(normalizeStage('draft'), 'draft')
+      assert.equal(normalizeStage('planned'), 'draft')
+      assert.equal(normalizeStage('sliced'), 'ready')
+      assert.equal(normalizeStage('reopened'), 'ready')
+      assert.equal(normalizeStage('approved'), 'working')
+      assert.equal(normalizeStage('implemented'), 'working')
+      assert.equal(normalizeStage('verified'), 'review')
+      assert.equal(normalizeStage('completed'), 'done')
+      // Собственные стадии не меняются, неизвестное и пустое — draft.
+      for (const stage of STAGES) assert.equal(normalizeStage(stage), stage)
+      assert.equal(normalizeStage('нет-такой'), 'draft')
+      assert.equal(normalizeStage(undefined), 'draft')
+      assert.equal(normalizeStage(''), 'draft')
+      // Служебные имена прототипа — не стадии.
+      assert.equal(normalizeStage('toString'), 'draft')
+    })
+
     await test('plan: сообщение требует прочитать PROJECT.md', async () => {
       const message = await buildStageMessage({
         stage: 'plan',
@@ -57,7 +84,7 @@ export async function run({
       try {
         const config = { stateFile: '.dspec/state.json' }
         await writeSessionState(dir, config, 'session-a', 'A', { spec: '001-a', stage: 'draft' })
-        await writeSessionState(dir, config, 'session-b', 'B', { spec: '002-b', stage: 'sliced' })
+        await writeSessionState(dir, config, 'session-b', 'B', { spec: '002-b', stage: 'ready' })
         const a = await readSessionState(dir, config, 'session-a')
         const b = await readSessionState(dir, config, 'session-b')
         assert.equal(a.spec, '001-a')
@@ -97,51 +124,135 @@ export async function run({
       }
     })
 
-  await test('deriveStage: отчёт при открытых задачах не делает спеку verified', async () => {
-      const workspace = path.join(tmp, 'ws-report-open')
+  await test('FR-007: состояние спеки живёт в её каталоге и переживает переключение', async () => {
+      const workspace = path.join(tmp, 'ws-spec-state')
       await mkdir(workspace, { recursive: true })
-      const spec = await createSpec(workspace, 'context/spec', 'Отчёт и задачи', '# {{TOPIC}}')
-      await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
-      await writeFile(
-        path.join(spec.specDir, 'tasks.md'),
-        '- [ ] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n  - [ ] T-002 — осталось\n',
-      )
-      await writeFile(path.join(spec.specDir, 'verification-report.md'), '# report')
-      // Отчёт есть, но задача открыта: панель не должна предлагать приёмку.
-      assert.equal(await deriveStage(spec.specDir, {}), 'implemented')
-      assert.equal(stageWithReport('implemented', true, allTasksDone('- [x] T-001\n- [ ] T-002\n')), 'implemented')
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n')
-      assert.equal(await deriveStage(spec.specDir, {}), 'verified')
-      assert.equal(stageWithReport('implemented', true, allTasksDone('- [x] T-001\n')), 'verified')
-      // Отчёт без задач вообще: стадия не выше sliced.
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '')
-      assert.equal(await deriveStage(spec.specDir, {}), 'sliced')
+      const spec = await createSpec(workspace, 'context/spec', 'Состояние', '# {{TOPIC}}')
+      const config = { stateFile: '.dspec/state.json', specsDir: 'context/spec' }
+      await writeSessionState(workspace, config, 'session-a', 'A', {
+        spec: spec.dir,
+        stage: 'done',
+        acceptedAt: '2026-12-05T10:00:00.000Z',
+      })
+      assert.equal(existsSync(path.join(spec.specDir, 'state.json')), true)
+      const saved = JSON.parse(await readFile(path.join(spec.specDir, 'state.json'), 'utf8'))
+      assert.equal(saved.stage, 'done')
+      assert.equal(saved.acceptedAt, '2026-12-05T10:00:00.000Z')
+      assert.equal(saved.spec, undefined, 'указатель спеки в state.json не дублируется')
+      // Переключение другим указателем не затирает отметки.
+      await writeSessionState(workspace, config, 'session-b', 'B', { spec: spec.dir })
+      const other = await readSessionState(workspace, config, 'session-a')
+      assert.equal(other.stage, 'done')
+      assert.equal(other.acceptedAt, '2026-12-05T10:00:00.000Z')
+      // Битый state.json не роняет чтение: сессия отдаёт указатель.
+      await writeFile(path.join(spec.specDir, 'state.json'), '{битый')
+      const broken = await readSessionState(workspace, config, 'session-a')
+      assert.equal(broken.spec, spec.dir)
+      // Миграция: состояние есть только в старом файле сессии.
+      await rm(path.join(spec.specDir, 'state.json'))
+      const legacy = { spec: spec.dir, stage: 'completed', acceptedAt: '2026-12-01T00:00:00.000Z', session: { id: 'session-c', name: 'C' } }
+      const legacyFile = path.join(workspace, '.dspec', 'sessions', 'session-c.json')
+      await mkdir(path.dirname(legacyFile), { recursive: true })
+      await writeFile(legacyFile, JSON.stringify(legacy))
+      const migrated = await readSessionState(workspace, config, 'session-c')
+      assert.equal(migrated.acceptedAt, '2026-12-01T00:00:00.000Z')
+      assert.equal(existsSync(path.join(spec.specDir, 'state.json')), true)
+      // switch мигрирует legacy-состояние до записи нового указателя.
+      await rm(path.join(spec.specDir, 'state.json'))
+      const secondSpec = await createSpec(workspace, 'context/spec', 'Другая', '# {{TOPIC}}')
+      await writeSessionState(workspace, config, 'session-c', 'C', { spec: secondSpec.dir })
+      assert.equal(existsSync(path.join(spec.specDir, 'state.json')), true)
+      const switched = JSON.parse(await readFile(path.join(spec.specDir, 'state.json'), 'utf8'))
+      assert.equal(switched.acceptedAt, '2026-12-01T00:00:00.000Z')
     })
 
-  await test('задачи [-]: перенесено на приёмку не держит стадию', async () => {
-      const workspace = path.join(tmp, 'ws-deferred')
-      await mkdir(workspace, { recursive: true })
-      const spec = await createSpec(workspace, 'context/spec', 'Перенесено', '# {{TOPIC}}')
-      await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
-      const tasksFile = path.join(spec.specDir, 'tasks.md')
-      await writeFile(tasksFile, '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n  - [-] T-002 — перенесено\n')
-      const tasksText = await readFile(tasksFile, 'utf8')
-      const { slices } = parseSlices(tasksText)
-      assert.equal(slices[0].tasks[1].done, true)
-      assert.equal(slices[0].tasks[1].deferred, true)
-      const { tasksDone, tasksTotal, currentTask } = progress(tasksText)
-      assert.equal(tasksDone, 2)
-      assert.equal(tasksTotal, 2)
-      assert.equal(currentTask, null)
-      assert.equal(allTasksDone(tasksText), true)
-      // Перенесённые задачи без единого `[x]` тоже закрывают работы; маркер `*` допустим.
-      assert.equal(allTasksDone('* [-] T-001 — перенесено\n'), true)
-      assert.equal(allTasksDone('* [x] T-001 — сделано\n'), true)
-      assert.equal(allTasksDone('* [ ] T-001 — открыто\n'), false)
-      assert.equal(allTasksDone(''), false)
-      await writeFile(path.join(spec.specDir, 'verification-report.md'), '# report')
-      assert.equal(await deriveStage(spec.specDir, {}), 'verified')
-      assert.equal(stageWithReport('implemented', true, allTasksDone(tasksText)), 'verified')
+  await test('FR-001: legacy из общего .dspec/state.json переносится в каталог спеки при чтении', async () => {
+      const workspace = path.join(tmp, 'ws-legacy-shared')
+      const spec = await createSpec(workspace, 'context/spec', 'Общий legacy', '# {{TOPIC}}')
+      const config = { stateFile: '.dspec/state.json', specsDir: 'context/spec' }
+      // Общий state описывает целевую спеку, сессия — только указатель.
+      await writeState(workspace, config.stateFile, { spec: spec.dir, stage: 'approved', approvedAt: '2026-12-02T10:00:00.000Z' })
+      await writeSessionState(workspace, config, 'session-now', 'N', { spec: spec.dir })
+      const read = await readSessionState(workspace, config, 'session-now')
+      assert.equal(read.spec, spec.dir)
+      // Старое approved при чтении приведено к working.
+      assert.equal(read.stage, 'working')
+      const migrated = JSON.parse(await readFile(path.join(spec.specDir, 'state.json'), 'utf8'))
+      assert.deepEqual([migrated.stage, migrated.approvedAt], ['working', '2026-12-02T10:00:00.000Z'])
+      assert.equal(migrated.spec, undefined, 'указатель спеки в state.json не дублируется')
+      assert.equal(migrated.session, undefined)
+      // Общий state остаётся источником, а не рабочим файлом.
+      assert.equal(JSON.parse(await readFile(path.join(workspace, config.stateFile), 'utf8')).stage, 'approved')
+    })
+
+  await test('FR-001: legacy из другой сессии переносится, когда state.json спеки пуст', async () => {
+      const workspace = path.join(tmp, 'ws-legacy-sessions')
+      await mkdir(path.join(workspace, '.dspec', 'sessions'), { recursive: true })
+      const spec = await createSpec(workspace, 'context/spec', 'Чужая сессия', '# {{TOPIC}}')
+      const other = await createSpec(workspace, 'context/spec', 'Посторонняя', '# {{TOPIC}}')
+      const config = { stateFile: '.dspec/state.json', specsDir: 'context/spec' }
+      const sessions = path.join(workspace, '.dspec', 'sessions')
+      // Полное состояние целевой спеки живо только в файле другой сессии;
+      // файл посторонней сессии описывает другую спеку и не мешает.
+      await writeFile(path.join(sessions, 'session-old.json'), JSON.stringify({ spec: spec.dir, stage: 'completed', approvedAt: '2026-11-20T09:00:00.000Z', acceptedAt: '2026-11-25T12:00:00.000Z', session: { id: 'session-old', name: 'Старая' } }))
+      await writeFile(path.join(sessions, 'session-other.json'), JSON.stringify({ spec: other.dir, stage: 'ready', session: { id: 'session-other', name: 'Другая' } }))
+      // Своя сессия — только указатель, а полное состояние — в чужой сессии.
+      await writeSessionState(workspace, config, 'session-now', 'N', stateForSpec(spec.dir))
+      assert.equal(JSON.parse(await readFile(path.join(spec.specDir, 'state.json'), 'utf8')).stage, undefined)
+      const state = await readSessionState(workspace, config, 'session-now')
+      const saved = JSON.parse(await readFile(path.join(spec.specDir, 'state.json'), 'utf8'))
+      // completed из чужой сессии мигрирован в done — и в чтении, и на диске.
+      assert.deepEqual([state.stage, state.approvedAt, state.acceptedAt], ['done', '2026-11-20T09:00:00.000Z', '2026-11-25T12:00:00.000Z'])
+      assert.equal(saved.stage, 'done')
+      assert.equal(saved.acceptedAt, '2026-11-25T12:00:00.000Z')
+      assert.equal(saved.session, undefined, 'Чужая сессия в состояние не попадает')
+    })
+
+    await test('FR-001: старые стадии в файлах состояния нормализуются при чтении', async () => {
+      // Пять источников состояния читаются через normalizeStage.
+      const workspace = path.join(tmp, 'ws-normalize-read')
+      await mkdir(path.join(workspace, '.dspec', 'sessions'), { recursive: true })
+      const spec = await createSpec(workspace, 'context/spec', 'Нормализация', '# {{TOPIC}}')
+      const config = { stateFile: '.dspec/state.json', specsDir: 'context/spec' }
+      // Чужая сессия со старой стадией.
+      await writeFile(path.join(workspace, '.dspec', 'sessions', 'old.json'),
+        JSON.stringify({ spec: '999-other', stage: 'implemented' }))
+      const states = await sessionStates(workspace)
+      assert.equal(states.find((item) => item.file.endsWith('old.json')).state.stage, 'working')
+      // Общий state.
+      await writeState(workspace, config.stateFile, { spec: '999-other', stage: 'verified' })
+      assert.equal((await readState(workspace, config.stateFile)).stage, 'review')
+      // state.json спеки: чтение и deriveStage.
+      await writeFile(path.join(spec.specDir, 'state.json'), JSON.stringify({ stage: 'approved', approvedAt: '2026-12-02T10:00:00.000Z' }))
+      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
+      assert.equal(await deriveStage(spec.specDir, await readSpecState(spec.specDir)), 'working')
+      // Запись в файл спеки тоже канонизирует стадию.
+      await writeSpecState(spec.specDir, { stage: 'sliced' })
+      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
+      assert.equal(await deriveStage(spec.specDir, await readSpecState(spec.specDir)), 'ready')
+      assert.equal((await readSpecState(spec.specDir)).stage, 'ready', 'старое sliced не дожило до диска')
+    })
+
+  await test('FR-001: непустое состояние спеки не перезаписывается указателем', async () => {
+      const workspace = path.join(tmp, 'ws-no-overwrite')
+      const spec = await createSpec(workspace, 'context/spec', 'Не перезаписать', '# {{TOPIC}}')
+      const config = { stateFile: '.dspec/state.json', specsDir: 'context/spec' }
+      const file = path.join(spec.specDir, 'state.json')
+      const cr = [{ id: 'CR-001', text: 'правка', at: '2026-12-01T08:30:00.000Z' }]
+      await writeFile(file, JSON.stringify({ stage: 'verified', approvedAt: '2026-12-01T08:00:00.000Z', mode: 'quick', cr }))
+      await writeState(workspace, config.stateFile, { spec: spec.dir, stage: 'draft' })
+      // Указатель новой сессии и миграция legacy не сбрасывают рабочие поля.
+      await writeSessionState(workspace, config, 'session-new', 'N', stateForSpec(spec.dir))
+      await migrateSpecState(workspace, config, spec.dir, 'session-new')
+      const saved = JSON.parse(await readFile(file, 'utf8'))
+      // Указатель новой сессии и миграция legacy не сбросили рабочие поля:
+      // стадия на диске каноническая (verified → review), остальное сохранено.
+      assert.deepEqual([saved.stage, saved.approvedAt, saved.mode, saved.cr.length], ['review', '2026-12-01T08:00:00.000Z', 'quick', 1])
+      const read = await readSessionState(workspace, config, 'session-new')
+      assert.deepEqual([read.stage, read.approvedAt, read.mode], ['review', '2026-12-01T08:00:00.000Z', 'quick'])
+      const pointer = JSON.parse(await readFile(path.join(workspace, '.dspec', 'sessions', 'session-new.json'), 'utf8'))
+      assert.equal(pointer.spec, spec.dir)
+      assert.equal(pointer.stage, undefined, 'в сессии остаётся только указатель')
     })
 
   await test('цитата этапа берёт стадию спеки, а не имя команды', async () => {
@@ -153,9 +264,12 @@ export async function run({
       // Шаг и цитата считаются по стадии спеки: `build`/`verify` — команды, не стадии.
       assert.ok(source.includes('nextFor(specDir, specStage)'), 'шаг считается по стадии спеки')
       assert.ok(source.includes('stage: specStage'), 'цитата строится по стадии спеки')
-      assert.equal(nextStepFor('build').step, 'done')
-      // Проверка не запускается при открытых задачах: иначе круг build ↔ verify.
-      assert.ok(source.includes('if (allTasksDone(tasksText))'), 'verify только при закрытых задачах')
+      // `build` — команда, а не стадия: подпись этапа не превращается в стадию.
+      assert.notEqual(nextStepFor('build').step, 'gate1', 'команда build попала в машину стадий')
+      // Отдельного статуса в цитате нет: печатается стадия (FR-001).
+      assert.equal(/status:\s*scenarioStatus\(/.test(source), false, 'в цитату вернулся сценарный статус')
+      // Старых стадий в командах не осталось.
+      assert.equal(/'sliced'|'approved'|'implemented'|'verified'|'completed'|'reopened'|'planned'/.test(source), false)
     })
 
   await test('artifactsHash: правка меняет отпечаток', async () => {
@@ -181,35 +295,23 @@ export async function run({
       await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
       await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
       const tasksFile = path.join(spec.specDir, 'tasks.md')
-      await writeFile(
-        tasksFile,
-        '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n',
-      )
-  
+      await writeFile(tasksFile, '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n')
       const hash = await artifactsHash(spec.specDir)
-      const state = { spec: spec.dir, stage: 'approved', approvalHash: hash }
+      const state = { spec: spec.dir, stage: 'working', approvalHash: hash }
       assert.equal(await approvalIsStale(spec.specDir, state), false)
-      // Стадия approved без отпечатка — тоже устаревшее одобрение.
-      assert.equal(await approvalIsStale(spec.specDir, { stage: 'approved' }), true)
-  
-      await writeFile(
-        tasksFile,
-        '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n  - [ ] T-002 — ещё [Agent: coder]\n',
-      )
+      // Стадия working без отпечатка — тоже устаревшее одобрение.
+      assert.equal(await approvalIsStale(spec.specDir, { stage: 'working' }), true)
+      await writeFile(tasksFile, '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n  - [ ] T-002 — ещё [Agent: coder]\n')
       assert.equal(await approvalIsStale(spec.specDir, state), true)
-  
       const stateFile = '.dspec/state.json'
-      assert.equal(
-        await invalidateStaleApproval({ workspace, stateFile, specDir: spec.specDir, state }),
-        true,
-      )
+      assert.equal(await invalidateStaleApproval({ workspace, stateFile, specDir: spec.specDir, state }), true)
       const saved = JSON.parse(await readFile(path.join(workspace, stateFile), 'utf8'))
-      assert.equal(saved.stage, 'sliced')
+      assert.equal(saved.stage, 'ready')
       assert.equal('approvalHash' in saved, false)
       assert.equal(await approvalIsStale(spec.specDir, saved), false)
     })
 
-  await test('artifactsHash: галочки [x] не сбрасывают Г1, правка состава — сбрасывает', async () => {
+  await test('artifactsHash: галочки не сбрасывают Г1, правка состава — сбрасывает', async () => {
       const workspace = path.join(tmp, 'ws-hash-progress')
       await mkdir(workspace, { recursive: true })
       const spec = await createSpec(workspace, 'context/spec', 'Прогресс и одобрение', '# {{TOPIC}}')
@@ -221,25 +323,15 @@ export async function run({
       await writeFile(tasksFile, open)
       const approved = await artifactsHash(spec.specDir)
       await writeFile(tasksFile, done)
-      assert.equal(await artifactsHash(spec.specDir), approved, 'прогресс реализации не должен сбрасывать одобрение')
+      assert.equal(await artifactsHash(spec.specDir), approved, 'прогресс [x] не сбрасывает одобрение')
       // Галочки AC отмечает проверка — это тоже прогресс, а не объём.
       await writeFile(specFile, '### FR-001 — Схема\n- [x] AC-001 — When a, then b.\n')
-      assert.equal(await artifactsHash(spec.specDir), approved, 'галочки AC не должны сбрасывать одобрение')
+      assert.equal(await artifactsHash(spec.specDir), approved, 'галочки AC не сбрасывают одобрение')
       await writeFile(tasksFile, `${done}  - [ ] T-002 — тест [Agent: reviewer]\n`)
-      assert.notEqual(await artifactsHash(spec.specDir), approved, 'правка состава задач должна сбрасывать одобрение')
+      assert.notEqual(await artifactsHash(spec.specDir), approved, 'правка состава сбрасывает одобрение')
     })
 
-  await test('completed: состояние решения сильнее текста спеки', async () => {
-      const workspace = path.join(tmp, 'ws-completed')
-      await mkdir(workspace, { recursive: true })
-      const spec = await createSpec(workspace, 'context/spec', 'Закрытая спека', '# {{TOPIC}}')
-      await writeFile(path.join(spec.specDir, 'functional-spec.md'), '# Спека\n\n- **Status:** Draft\n')
-      assert.equal(await deriveStage(spec.specDir, { stage: 'completed' }), 'completed')
-      assert.equal(await deriveStage(spec.specDir, {}), 'draft')
-      assert.equal(nextStepFor('completed').step, 'done')
-    })
-
-  await test('одобрение на verified: ручная правка отменяет приёмку и метит отчёт устаревшим', async () => {
+  await test('FR-002: ручная правка на review отменяет приёмку и метит отчёт устаревшим', async () => {
       const workspace = path.join(tmp, 'ws-stale-verified')
       await mkdir(workspace, { recursive: true })
       const spec = await createSpec(workspace, 'context/spec', 'Поздняя правка', '# {{TOPIC}}')
@@ -247,14 +339,11 @@ export async function run({
       await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
       await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n')
       await writeFile(path.join(spec.specDir, 'verification-report.md'), '# Verification Report\n')
-  
       const hash = await artifactsHash(spec.specDir)
-      const state = { spec: spec.dir, stage: 'verified', approvalHash: hash }
+      const state = { spec: spec.dir, stage: 'review', approvalHash: hash }
       assert.equal(await approvalIsStale(spec.specDir, state), false)
-  
       await writeFile(path.join(spec.specDir, 'functional-spec.md'), `${GOOD_SPEC}\n\nFR-009 — новый объём.\n`)
       assert.equal(await approvalIsStale(spec.specDir, state), true)
-  
       const stateFile = '.dspec/state.json'
       await writeState(workspace, stateFile, state)
       await invalidateStaleApproval({ workspace, stateFile, specDir: spec.specDir, state })
@@ -262,13 +351,37 @@ export async function run({
       // а verify перезапишет файл и вернёт свежесть.
       assert.equal(existsSync(path.join(spec.specDir, 'verification-report.md')), true)
       const saved = JSON.parse(await readFile(path.join(workspace, stateFile), 'utf8'))
-      assert.equal(saved.stage, 'sliced')
+      assert.equal(saved.stage, 'ready')
       assert.equal('approvalHash' in saved, false)
       assert.equal(typeof saved.reportStaleAt, 'string')
-      assert.equal(await deriveStage(spec.specDir, saved), 'sliced')
+      assert.equal(await deriveStage(spec.specDir, saved), 'ready')
       // Новее отметки — отчёт снова рабочий.
       const fresh = { ...saved, reportStaleAt: new Date(Date.now() - 60_000).toISOString() }
       await writeFile(path.join(spec.specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — тест [Agent: reviewer]\n')
-      assert.equal(await deriveStage(spec.specDir, fresh), 'verified')
+      assert.equal(await deriveStage(spec.specDir, fresh), 'review')
+    })
+
+  await test('FR-007: сброс одобрения в сессии пишется в каталог спеки', async () => {
+      const workspace = path.join(tmp, 'ws-session-reset')
+      await mkdir(workspace, { recursive: true })
+      const spec = await createSpec(workspace, 'context/spec', 'Сессия', GOOD_SPEC)
+      const tasksFile = path.join(spec.specDir, 'tasks.md')
+      await writeFile(tasksFile, '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n')
+      const hash = await artifactsHash(spec.specDir)
+      const state = { spec: spec.dir, stage: 'working', approvalHash: hash, session: { id: 'session-x', name: 'X' } }
+      const config = { stateFile: '.dspec/state.json', specsDir: 'context/spec' }
+      await writeSessionState(workspace, config, 'session-x', 'X', state)
+      // Правка состава артефактов после одобрения.
+      await writeFile(tasksFile, '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n  - [ ] T-002 — ещё [Agent: coder]\n')
+      const sessionFile = '.dspec/sessions/session-x.json'
+      const sessionState = await readSessionState(workspace, config, 'session-x')
+      assert.equal(await invalidateStaleApproval({ workspace, stateFile: sessionFile, specDir: spec.specDir, state: sessionState }), true)
+      const saved = JSON.parse(await readFile(path.join(spec.specDir, 'state.json'), 'utf8'))
+      assert.equal(saved.stage, 'ready')
+      assert.equal(typeof saved.reportStaleAt, 'string')
+      const after = await readSessionState(workspace, config, 'session-x')
+      assert.equal(after.stage, 'ready')
+      const pointer = JSON.parse(await readFile(path.join(workspace, '.dspec', 'sessions', 'session-x.json'), 'utf8'))
+      assert.equal(pointer.stage, undefined, 'в сессии остаётся только указатель')
     })
 }

@@ -32,7 +32,7 @@ cases/<NN-name>/
 
 **Плагин:** прогоняет проверки, фиксирует отпечаток объёма, отправляет промпт реализации.
 
-**Стадия:** sliced → approved → implemented → verified
+**Стадия:** ready → working → review
 **Файлы:** код, `tasks.md`, `verification-report.md`
 ```
 

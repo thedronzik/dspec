@@ -47,8 +47,8 @@ export async function run({ test }) {
       /12\.\s+Модели:/u,
       /13\.\s+Стек, команды проверки/u,
       /14\.\s+Последний блок ответа/u,
-      /DSPEC_DONE/u,
-      /DSPEC_BLOCKED/u,
+      /✓ имя-этапа: done/u,
+      /■ имя-этапа: blocked — причина/u,
     ]
     const common = { specDir: '001-test', topic: 'тест', specsDir: 'context/spec' }
     const messages = {
@@ -59,7 +59,8 @@ export async function run({ test }) {
     }
     for (const [stage, text] of Object.entries(messages)) {
       for (const rule of rules) assert.match(text, rule, `${stage}: пропало правило ${rule}`)
-      assert.match(text, new RegExp(`DSPEC_DONE: ${stage}`), `${stage}: нет маркера DSPEC_DONE`)
+      assert.match(text, new RegExp(`✓ ${stage}: done`), `${stage}: нет итоговой строки успеха`)
+      assert.match(text, new RegExp(`■ ${stage}: blocked — причина`), `${stage}: нет итоговой строки блокировки`)
     }
     assert.match(messages.plan, /When …,\s*then/u, 'форма AC')
     assert.match(messages.plan, /AC-\*/u, 'требование отчёта по каждому AC')

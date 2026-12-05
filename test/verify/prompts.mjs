@@ -37,7 +37,7 @@ export async function run({ test, tmp }) {
     })
     assert.equal(typeof message, 'string')
     assert.match(message, /subagent/)
-    assert.match(message, /DSPEC_DONE: build/)
+    assert.match(message, /✓ build: done/)
     assert.match(message, /не больше 2 слайсов/)
     assert.match(message, /прогони проверки ранее закрытых AC/)
     assert.match(message, /blocking/)
@@ -57,7 +57,7 @@ export async function run({ test, tmp }) {
     })
     assert.equal(typeof message, 'string')
     assert.match(message, /verification-report/)
-    assert.match(message, /DSPEC_DONE: verify/)
+    assert.match(message, /✓ verify: done/)
     assert.doesNotMatch(message, /\{\{TEMPLATE\}\}/)
     assert.doesNotMatch(message, /\{\{ID\}\}|\{\{SLUG\}\}|\{\{DATE\}\}|\{\{TOPIC\}\}/)
     // В шаблоне verification-report законно есть заготовки ({{EVIDENCE}} и т. п.):
@@ -75,6 +75,19 @@ export async function run({ test, tmp }) {
     })
     assert.match(message, /CR-001: сумма без НДС/)
     assert.doesNotMatch(message, /\{\{TEMPLATE\}\}|\{\{ID\}\}|\{\{SLUG\}\}|\{\{DATE\}\}|\{\{TOPIC\}\}/)
+  })
+
+  await test('build-промпт: стартовый todo_write из tasks.md', async () => {
+    const message = await buildStageMessage({
+      stage: 'build',
+      specDir: 'context/spec/001-demo',
+      topic: 'Демо',
+      specsDir: 'context/spec',
+    })
+    assert.match(message, /todo_write/)
+    assert.match(message, /первый незакрытый — `in_progress`/)
+    assert.match(message, /Пункты другой спеки замени/)
+    assert.match(message, /пересобери список заново/)
   })
 
   await test('pickBatching: до трёх слайсов — одним субагентом', () => {
@@ -204,8 +217,8 @@ export async function run({ test, tmp }) {
     let total = 0
     for (const name of await readdir(dir)) total += (await readFile(new URL(name, dir))).length
     // Предел — защита от распухания промптов; поднят на правило переноса ручных
-    // проверок (`[-]`) и на формат цитаты-сводки (маркер и «дальше» внутри неё).
-    assert.ok(total <= 33500, `prompts ${total} > 33500`)
+    // проверок (`[-]`), формат цитаты-сводки и перечень пяти стадий в _kernel.md.
+    assert.ok(total <= 34600, `prompts ${total} > 34600`)
   })
 
   await test('промпты: служебная разметка — только {{…}}, угловые скобки подаются как текст', async () => {
@@ -216,7 +229,7 @@ export async function run({ test, tmp }) {
     assert.match(kernel, /углов/u, '_kernel.md: нет правила об угловых скобках')
     assert.match(kernel, /- \[ \] T-\d+ — [^\n]*\[Agent: coder\]/u, '_kernel.md: пример задачи без угловых скобок')
     // Примеры формата tasks.md — без угловых скобок, чтобы их не приняли за заготовки.
-    // (Маркер `DSPEC_BLOCKED: <причина>` в конце plan.md — не пример, а текст маркера.)
+    // (Итоговая строка `■ plan: blocked — нет доступа к Planfix` в конце plan.md — не пример, а текст протокола.)
     const tasks = plan.slice(plan.indexOf('**`tasks.md`**'), plan.indexOf('4. Заведи слайсы'))
     assert.ok(tasks.length > 0, 'plan.md: нет раздела формата tasks.md')
     assert.doesNotMatch(tasks, /<\S[^<>\n]*>/u, 'plan.md: примеры tasks.md снова в угловых скобках')

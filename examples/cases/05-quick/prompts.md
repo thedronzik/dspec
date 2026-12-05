@@ -25,7 +25,7 @@
 
 **Агент:** правит код и тесты, пишет `verification-report.md` по каждому AC.
 
-**Стадия:** `draft → approved → verified`.
+**Стадия:** `draft → working → review`.
 
 ---
 
@@ -34,7 +34,7 @@
 **Пользователь:**
 > /dspec accept
 
-**Стадия:** `verified → completed`.
+**Стадия:** `review → done`.
 
 ---
 

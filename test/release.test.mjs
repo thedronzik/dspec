@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { acceptanceProblems, bumpVersionBadge, findEntry, parseChangelog, readmeVersionBadge, releaseProblems, versionBadgeProblems } from '../lib/release.js'
+import { acceptanceProblems, acceptedSpecOf, bumpVersionBadge, findEntry, parseChangelog, readmeVersionBadge, releaseAcceptance, releaseProblems, versionBadgeProblems } from '../lib/release.js'
 
 const CHANGELOG = [
   '# Changelog',
@@ -42,14 +42,110 @@ test('acceptanceProblems: релиз только после приёмки', ()
   const draft = '- **Status:** Draft\n'
   const completed = '- **Status:** Completed\n'
   assert.match(acceptanceProblems(undefined, completed).join('; '), /нет активной спеки/)
-  assert.deepEqual(acceptanceProblems({ spec: '001-demo' }, completed), [])
+  assert.deepEqual(acceptanceProblems({ spec: '001-demo', stage: 'done' }, completed), [])
   assert.match(acceptanceProblems({ spec: '001-demo' }, draft).join('; '), /не принята/)
   assert.match(acceptanceProblems({ spec: '001-demo' }, '').join('; '), /не принята/)
+  // Стадия done без Status: Completed в артефакте тоже не приёмка.
+  assert.match(acceptanceProblems({ spec: '001-demo', stage: 'done' }, draft).join('; '), /не принята/)
 })
 
 test('releaseProblems: новая запись должна быть сверху', () => {
   const stale = '## 1.4.3 — 2026-12-03\n\n- старое.\n\n## 1.5.0 — 2026-12-03\n\n- новое.\n'
   assert.match(releaseProblems(stale, '1.5.0').join('; '), /не сверху/)
+})
+
+test('acceptedSpecOf: принятая спека каталога с самым свежим acceptedAt', () => {
+  const specs = [
+    // Старая принятая спека — как 010 в общем state.json.
+    { id: '010-old', state: { stage: 'done', acceptedAt: '2026-12-05T19:24:12.056Z' } },
+    { id: '013-mid', state: { stage: 'done', acceptedAt: '2026-12-05T21:00:00.000Z' } },
+    { id: '015-new', state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z' } },
+    // Незавершённые и битые элементы не участвуют в выборе.
+    { id: '016-wip', state: { stage: 'review', acceptedAt: '2026-12-06T10:00:00.000Z' } },
+    { id: '019-working', state: { stage: 'working', acceptedAt: '2026-12-06T11:00:00.000Z' } },
+    { id: '017-noauto', state: { stage: 'done' } },
+    { id: '018-ptr', state: { stage: 'done', acceptedAt: '2026-12-01' } },
+    { id: '', state: { stage: 'done', acceptedAt: '2026-12-07T00:00:00.000Z' } },
+    null,
+    'мусор',
+  ]
+  assert.deepEqual(acceptedSpecOf(specs), { id: '015-new', acceptedAt: '2026-12-06T09:00:00.000Z' })
+  // Нет принятых спек — нет выбора: review не считается приёмкой.
+  assert.equal(acceptedSpecOf([{ id: '016', state: { stage: 'review' } }]), undefined)
+  assert.equal(acceptedSpecOf([]), undefined)
+  assert.equal(acceptedSpecOf(undefined), undefined)
+  // Старое имя `completed` читается как done и выигрывает по свежести,
+  // но проигрывает более новой уже-`done` спеке.
+  assert.equal(acceptedSpecOf([
+    { id: '010-legacy', state: { stage: 'completed', acceptedAt: '2026-12-06T09:00:00.000Z' } },
+  ]).id, '010-legacy')
+  // Порядок чтения не влияет: то же самое при обратном обходе.
+  assert.equal(acceptedSpecOf([...specs].reverse()).id, '015-new')
+  // Равные даты решает номер, порядок тоже не важен.
+  const same = '2026-12-06T09:00:00.000Z'
+  assert.equal(acceptedSpecOf([
+    { id: '014-b', state: { stage: 'done', acceptedAt: same } },
+    { id: '016-c', state: { stage: 'done', acceptedAt: same } },
+  ]).id, '016-c')
+  assert.equal(acceptedSpecOf([
+    { id: '016-c', state: { stage: 'done', acceptedAt: same } },
+    { id: '014-b', state: { stage: 'done', acceptedAt: same } },
+  ]).id, '016-c')
+  // Спека без acceptedAt не вытесняет спеку с датой.
+  assert.equal(acceptedSpecOf([
+    { id: '009-empty', state: { stage: 'done' } },
+    { id: '008-dated', state: { stage: 'done', acceptedAt: same } },
+  ]).id, '008-dated')
+})
+
+test('releaseAcceptance: приёмка проверяется по каталогу спек, а не по общему state', () => {
+  const completed = '- **Status:** Completed\n'
+  const draft = '- **Status:** Draft\n'
+  // Общий state указывает на старую спеку 010; в каталоге принята 015 (stage done).
+  const state = { spec: '010-old', stage: 'done' }
+  const specs = [
+    { id: '010-old', state: { stage: 'done', acceptedAt: '2026-12-05T19:24:12.056Z' }, specText: completed },
+    { id: '015-new', state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z' }, specText: completed },
+  ]
+  const picked = releaseAcceptance({ state, specText: completed, specs })
+  assert.equal(picked.source, 'catalog')
+  assert.equal(picked.id, '015-new')
+  assert.equal(picked.acceptedAt, '2026-12-06T09:00:00.000Z')
+  assert.deepEqual(picked.problems, [])
+
+  // Принята 015, но Status: Completed в ЕЁ артефакте не стоит — гейт закрыт,
+  // даже если у старой 010 всё в порядке.
+  const broken = releaseAcceptance({
+    state,
+    specText: completed,
+    specs: [
+      { id: '010-old', state: { stage: 'done', acceptedAt: '2026-12-05T19:24:12.056Z' }, specText: completed },
+      { id: '015-new', state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z' }, specText: draft },
+    ],
+  })
+  assert.equal(broken.id, '015-new')
+  assert.match(broken.problems.join('; '), /015-new не принята/)
+
+  // Спека в review не принята: приёмочный гейт идёт к активной спеке из state.
+  const fallback = releaseAcceptance({
+    state: { spec: '016-wip', stage: 'review' },
+    specText: draft,
+    specs: [{ id: '016-wip', state: { stage: 'review', acceptedAt: '2026-12-06T10:00:00.000Z' }, specText: draft }],
+  })
+  assert.equal(fallback.source, 'state')
+  assert.equal(fallback.id, '016-wip')
+  assert.match(fallback.problems.join('; '), /016-wip не принята/)
+  // Без state и без каталога — та же ошибка, что и раньше.
+  const none = releaseAcceptance({})
+  assert.equal(none.source, 'state')
+  assert.match(none.problems.join('; '), /нет активной спеки/)
+  // В каталоге есть принятая спека — общий state без указателя не мешает.
+  const catalogWins = releaseAcceptance({
+    state: undefined,
+    specs: [{ id: '015-new', state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z' }, specText: completed }],
+  })
+  assert.equal(catalogWins.source, 'catalog')
+  assert.deepEqual(catalogWins.problems, [])
 })
 
 test('bumpVersionBadge: version и changelog в шапке README', () => {

@@ -63,13 +63,10 @@ export async function run({ test }) {
   await test('nextStep: шаг и текст для каждой стадии', () => {
     const expected = {
       draft: 'spec',
-      planned: 'tasks',
-      sliced: 'gate1',
-      approved: 'implement',
-      implemented: 'verify',
-      verified: 'gate2',
-      completed: 'done',
-      reopened: 'spec',
+      ready: 'gate1',
+      working: 'implement',
+      review: 'gate2',
+      done: 'done',
     }
     for (const [stage, step] of Object.entries(expected)) {
       const next = nextStep(stage)
@@ -77,14 +74,21 @@ export async function run({ test }) {
       assert.equal(typeof next.text, 'string')
       assert.ok(next.text.length > 0, `стадия ${stage}: пустой текст шага`)
     }
+    // Старых стадий в таблице шагов нет: неизвестное значение даёт шаг spec —
+    // как и `draft`, в который normalizeStage и переводит неизвестное.
+    assert.deepEqual(Object.keys(expected).sort(), ['done', 'draft', 'ready', 'review', 'working'])
+    assert.equal(nextStep('нет-такой').step, 'spec')
+    // Старые имена не проходят мимо новой модели: sliced → ready, completed → done.
+    assert.equal(nextStep('sliced').step, 'gate1')
+    assert.equal(nextStep('completed').step, 'done')
   })
 
   await test('quick: служебное слово и маршрут draft → approve', () => {
     assert.deepEqual(parseArgs('quick поправь имя файла'), { command: 'quick', rest: 'поправь имя файла' })
     assert.equal(buildStep('draft').action, 'blocked')
     assert.equal(buildStep('draft', true).action, 'approve')
-    assert.equal(buildStep('planned', true).action, 'approve')
-    assert.equal(buildStep('approved', true).action, 'implement')
+    assert.equal(buildStep('ready', true).action, 'approve')
+    assert.equal(buildStep('working', true).action, 'implement')
   })
 
   await test('ссылка на задачу Planfix разбирается', () => {

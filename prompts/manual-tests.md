@@ -20,5 +20,5 @@
 
 ## Ответ
 
-Коротко: по строке на AC — «AC → чем проверено → PASS/FAIL». Затем маркер
-`DSPEC_DONE: manual-tests` или `DSPEC_BLOCKED: <причина>`.
+Коротко: по строке на AC — «AC → чем проверено → PASS/FAIL». Затем
+`✓ manual-tests: done` или `■ manual-tests: blocked — причина`.

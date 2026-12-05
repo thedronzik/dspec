@@ -13,6 +13,7 @@ import path from 'node:path'
 import { run as runSlug } from './verify/slug.mjs'
 import { run as runSpecFiles } from './verify/spec-files.mjs'
 import { run as runState } from './verify/state.mjs'
+import { run as runStages } from './verify/stages.mjs'
 import { run as runRouter } from './verify/router.mjs'
 import { run as runChecks } from './verify/checks.mjs'
 import { run as runTasksParse } from './verify/tasks-parse.mjs'
@@ -45,6 +46,7 @@ const tmp = await mkdtemp(path.join(os.tmpdir(), 'dspec-test-'))
 await runSlug({ test, tmp })
 await runSpecFiles({ test, tmp })
 await runState({ test, tmp })
+await runStages({ test, tmp })
 await runRouter({ test, tmp })
 await runChecks({ test, tmp })
 await runTasksParse({ test, tmp })

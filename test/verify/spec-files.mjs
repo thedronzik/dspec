@@ -40,24 +40,27 @@ export async function run({
       assert.deepEqual(files, ['functional-spec.md'])
     })
 
-  await test('deriveStage: draft → planned → sliced', async () => {
+  await test('deriveStage: draft → ready по tasks.md', async () => {
       const workspace = path.join(tmp, 'ws2')
       await mkdir(workspace, { recursive: true })
       const spec = await createSpec(workspace, 'context/spec', 'Тест стадий', '# {{TOPIC}}')
       assert.equal(await deriveStage(spec.specDir, {}), 'draft')
+      // Техрешение без задач стадию не поднимает: исход — draft.
       await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
-      assert.equal(await deriveStage(spec.specDir, {}), 'planned')
+      assert.equal(await deriveStage(spec.specDir, {}), 'draft')
       await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
-      assert.equal(await deriveStage(spec.specDir, {}), 'sliced')
+      assert.equal(await deriveStage(spec.specDir, {}), 'ready')
     })
 
-  await test('deriveStage: approved сильнее файлов', async () => {
+  await test('deriveStage: одобрение (working) сильнее файлов', async () => {
       const workspace = path.join(tmp, 'ws3')
       await mkdir(workspace, { recursive: true })
       const spec = await createSpec(workspace, 'context/spec', 'Одобренная', '# {{TOPIC}}')
       await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
       await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n')
-      assert.equal(await deriveStage(spec.specDir, { stage: 'approved' }), 'approved')
+      assert.equal(await deriveStage(spec.specDir, { stage: 'working' }), 'working')
+      // Старое approved читается как working.
+      assert.equal(await deriveStage(spec.specDir, { stage: 'approved' }), 'working')
     })
 
   await test('markSpecCompleted: Status в спеке становится Completed', async () => {

@@ -122,9 +122,21 @@ export async function run({ test }) {
     ].join('\n')
     const text = checkSpec(spec).problems.join('; ')
     assert.match(text, /незаполненные заготовки/)
-    assert.match(text, /строка 3/)
+    assert.match(text, /functional-spec\.md:3/)
     assert.match(text, /SESSION_FILE/)
     assert.match(text, /AC-001/)
+  })
+
+  await test('checkSpec: заготовка в описании слайса называет слайс, а не задачу', () => {
+    const tasks = [
+      '- [ ] **Slice 8: состояние [FR-001]**',
+      '  > Готово когда: путь `{{SPEC_PATH}}` [Agent: coder]',
+      '  - [ ] T-014 — тест схемы [Agent: reviewer]',
+    ].join('\n')
+    const spec = '### FR-001 — Схема\n- [ ] AC-001 — When a, then b.'
+    const text = checkTasks(tasks, spec).problems.join('; ')
+    assert.match(text, /tasks\.md:2 \(Slice 8\)/)
+    assert.doesNotMatch(text, /T-014/)
   })
 
   await test('checkSpec: угловые скобки в примерах кода — не заготовки', () => {

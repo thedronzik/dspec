@@ -118,7 +118,7 @@ export async function run({ test, tmp }) {
     assert.match(text, /\/dspec build/)
     const prompt = repairPrompt({ specDir: 'context/spec/001-demo', problems: ['x'], files: 'verification-report.md' })
     assert.match(prompt, /verification-report\.md/)
-    assert.match(prompt, /DSPEC_DONE: repair/)
+    assert.match(prompt, /✓ repair: done/)
   })
 
   await test('projectState: устаревание и отставание от манифеста', async () => {

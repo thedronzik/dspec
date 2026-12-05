@@ -5,15 +5,16 @@
  *   node scripts/release.mjs <версия> [--dry-run] [--workspace <путь>]
  *
  * Релиз возможен только после `/dspec accept`: у активной спеки должен стоять
- * `Status: Completed`. Без записи в CHANGELOG.md тег не ставится.
+ * `Status: Completed`, а в `state.json` — стадия `done`.
  */
 
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-import { acceptanceProblems, bumpVersionBadge, findEntry, releaseProblems } from '../lib/release.js'
+import { bumpVersionBadge, findEntry, releaseAcceptance, releaseProblems } from '../lib/release.js'
+import { normalizeState } from '../lib/state.js'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const args = process.argv.slice(2)
@@ -48,7 +49,7 @@ if (manifest.version !== version) {
   process.exit(1)
 }
 
-// Релиз только после приёмки: пока спека не Completed, ничего не выпускаем.
+// Релиз только после приёмки: пока спека не в стадии done, ничего не выпускаем.
 let state
 let specText = ''
 try {
@@ -56,23 +57,57 @@ try {
 } catch {
   state = undefined
 }
+let specsDir = 'context/spec'
+try {
+  specsDir = JSON.parse(readFileSync(path.join(workspace, '.dspec', 'config.json'), 'utf8')).specsDir ?? specsDir
+} catch {
+  // конфига нет — каталог спек по умолчанию
+}
 if (state?.spec !== undefined) {
-  let specsDir = 'context/spec'
-  try {
-    specsDir = JSON.parse(readFileSync(path.join(workspace, '.dspec', 'config.json'), 'utf8')).specsDir ?? specsDir
-  } catch {
-    // конфига нет — каталог спек по умолчанию
-  }
   try {
     specText = readFileSync(path.join(workspace, specsDir, state.spec, 'functional-spec.md'), 'utf8')
   } catch {
     specText = ''
   }
 }
-const notAccepted = acceptanceProblems(state, specText)
-if (notAccepted.length > 0) {
-  console.error(['релиз остановлен (нет приёмки):', ...notAccepted.map((problem) => `- ${problem}`)].join('\n'))
+
+/** Состояние и артефакт каждой спеки каталога: гейт проверяет принятую спеку. */
+function readCatalog(root) {
+  const specs = []
+  let names
+  try {
+    names = readdirSync(root, { withFileTypes: true })
+  } catch {
+    return specs
+  }
+  for (const entry of names) {
+    if (!entry.isDirectory()) continue
+    const dir = path.join(root, entry.name)
+    let specState = {}
+    try {
+      // Старое значение стадии приводится к пяти: `completed` и `done` — одно.
+      specState = normalizeState(JSON.parse(readFileSync(path.join(dir, 'state.json'), 'utf8')))
+    } catch {
+      specState = {}
+    }
+    let text = ''
+    try {
+      text = readFileSync(path.join(dir, 'functional-spec.md'), 'utf8')
+    } catch {
+      text = ''
+    }
+    specs.push({ id: entry.name, state: specState, specText: text })
+  }
+  return specs
+}
+
+const acceptance = releaseAcceptance({ state, specText, specs: readCatalog(path.join(workspace, specsDir)) })
+if (acceptance.problems.length > 0) {
+  console.error(['релиз остановлен (нет приёмки):', ...acceptance.problems.map((problem) => `- ${problem}`)].join('\n'))
   process.exit(1)
+}
+if (acceptance.source === 'catalog') {
+  console.log(`приёмка: ${acceptance.id} (acceptedAt ${acceptance.acceptedAt})`)
 }
 
 const changelog = readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8')
