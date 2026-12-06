@@ -99,9 +99,15 @@ export async function run({ test }) {
     // (переключатель «обсуждение» в попапе, AC-016; слайс 5 — тело POST с
     // `sessionId` и подсказка в панели вместо сообщения в чат, FR-005/FR-006) и в
     // спеке 018 (раздел настроек в попапе: переключатель, поле с шагом, «сброс»
-    // и «как общее», FR-001/FR-002/FR-004 — значения берутся из поля `settings`).
+    // и «как общее», FR-001/FR-002/FR-004 — значения берутся из поля `settings`),
+    // и в спеке 024 (основная кнопка стадии draft — план: `PRIMARY_BY_STAGE.draft =
+    // 'plan'`, действие «план» с `/dspec plan` и подписи `action.plan` в ru/en, FR-003),
+    // и в спеке 025 (страницы попапа: `page`/`setPage`, общая шапка «назад ·
+    // заголовок», шестерёнка в шапке вместо раздела настроек в списке действий,
+    // страница настроек карточками с сегментами, полем «−/+» и подсказкой «ⓘ»
+    // на `aria-describedby`, FR-001…FR-004).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, 'dc5a4c2a6c9295203a60c8bf039cd5984fab3519031476f21b1fff5422d036bc', 'client.js изменён вне приёмки спеки')
+    assert.equal(digest, 'eb07501db96d3387f83b30ea2ee127279bd22a4ddffc9abf60b9b9fead2436ca', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')
@@ -114,6 +120,7 @@ export async function run({ test }) {
     const statusUi = await readFile(new URL('../../lib/status-ui.js', import.meta.url), 'utf8')
     const client = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
     const panel = await readFile(new URL('../../lib/panel.js', import.meta.url), 'utf8')
+    const contextSource = await readFile(new URL('../../lib/commands/context.js', import.meta.url), 'utf8')
     // Пять стадий и миграция старых значений живут в lib/state.js.
     assert.match(stateSource, /export const STAGES = \['draft', 'ready', 'working', 'review', 'done'\]/)
     assert.match(stateSource, /export function normalizeStage\(stage\)/)
@@ -141,7 +148,14 @@ export async function run({ test }) {
     assert.match(client, /parts\.push\(payload\.stage\)/)
     assert.match(client, /stage: hasSpec \? data\.stage : '',/)
     // Стадия элемента списка — по state.json самой спеки, не по пустому state.
-    assert.match(panel, /const stage = await stageOfSpec\(dir\)/)
+    // Спека 025 (FR-005): у списка и у снимка активной спеки один источник —
+    // `stagesBySpec` (`deriveStage` по каталогу спеки), общий с /dspec.
+    assert.match(panel, /const stages = await stagesBySpec\(root, specs\)/)
+    assert.match(panel, /const stage = stages\.get\(spec\.dir\)/)
     assert.equal(/stageFor\(dir, \{\}\)/.test(panel), false, 'стадия списка считается не по своей спеке')
+    assert.match(contextSource, /export async function stagesBySpec\(root, specs\)/)
+    assert.match(contextSource, /deriveStage\(specDir, await readSpecState\(specDir\)\)/)
+    assert.equal(/state\.spec === spec\.dir \? state : \{\}/.test(contextSource), false,
+      'список /dspec снова берёт стадию из общего состояния')
   })
 }

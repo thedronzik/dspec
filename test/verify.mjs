@@ -30,6 +30,9 @@ import { run as runSettingsPopover } from './verify/settings-popover.mjs'
 import { run as runCommands } from './verify/commands.mjs'
 import { run as runAcceptStale } from './verify/accept-stale.mjs'
 import { run as runAcceptStaleReview } from './verify/accept-stale-review.mjs'
+import { run as runPlanGate } from './verify/plan-gate.mjs'
+import { run as runPlanCommand } from './verify/plan-command.mjs'
+import { run as runPlanMessage } from './verify/plan-message.mjs'
 import { run as runQuote } from './verify/quote.mjs'
 import { run as runOpinions } from './verify/opinions.mjs'
 import { run as runDiscuss } from './verify/discuss.mjs'
@@ -37,6 +40,8 @@ import { run as runPanelHost } from './verify/panel-host.mjs'
 import { run as runPanelPost } from './verify/panel-post.mjs'
 import { run as runPanel } from './verify/panel.mjs'
 import { run as runPanelModel } from './verify/panel-model.mjs'
+import { run as runPanelStages } from './verify/panel-stages.mjs'
+import { run as runSpecListStage } from './verify/spec-list-stage.mjs'
 import { run as runSelf } from './verify/self.mjs'
 
 let passed = 0
@@ -73,6 +78,9 @@ await runSettingsPopover({ test })
 await runCommands({ test, tmp })
 await runAcceptStale({ test, tmp })
 await runAcceptStaleReview({ test, tmp })
+await runPlanGate({ test, tmp })
+await runPlanCommand({ test, tmp })
+await runPlanMessage({ test, tmp })
 await runQuote({ test })
 await runOpinions({ test, tmp })
 await runDiscuss({ test, tmp })
@@ -80,6 +88,8 @@ await runPanelHost({ test, tmp })
 await runPanelPost({ test, tmp })
 await runPanel({ test, tmp })
 await runPanelModel({ test, tmp })
+await runPanelStages({ test })
+await runSpecListStage({ test, tmp })
 await runSelf({ test, tmp })
 
 await rm(tmp, { recursive: true, force: true })

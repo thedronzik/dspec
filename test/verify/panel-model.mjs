@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict'
 
 import { loadPanel } from './panel-stub.mjs'
-import { gatesFor } from '../../lib/status-ui.js'
 
 const { clientSource, panel, tRu, tEn } = await loadPanel()
 
@@ -69,11 +68,10 @@ export async function run({ test }) {
     assert.equal(en.actions[0].label, 'session')
     assert.equal(en.actions[1].label, 'switch')
     assert.equal(en.actions[2].label, 'new')
-    // Отчёт добавляет ещё одно действие — тоже команда.
+    // Отчёт добавляет ещё одно действие — тоже команда. Ряд команд теперь:
+    // plan, build, accept, status плюс report (спека 024: у draft рычаг plan).
     const withReport = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'ready', report: 'r.md' }), tRu)
-    assert.equal(withReport.actions.length, 7)
-    assert.equal(withReport.actions[6].key, 'report')
-    assert.equal(withReport.actions[6].kind, 'command')
+    assert.deepEqual([withReport.actions.length, withReport.actions[7].key, withReport.actions[7].kind], [8, 'report', 'command'])
     // Основная кнопка: review — accept, остальные стадии — build (или status).
     const review = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'review' }), tRu)
     assert.equal(review.actions.filter((action) => action.primary).map((action) => action.key).join(','), 'accept')
@@ -92,12 +90,14 @@ export async function run({ test }) {
     const empty = panel.popoverModel(panel.normalizePayload({ spec: '010' }), tRu)
     assert.deepEqual({ ...empty.session }, { label: tRu('label.session'), value: tRu('label.empty') })
     // Разметка: строка сессии идёт сразу после шапки и выше разделов (sections).
+    // Спека 025: тело списка действий собрано из строки сессии и секций.
     const elementAt = clientSource.indexOf("const element = h('div'")
-    const headAt = clientSource.indexOf("key: 'session-row'")
-    const sectionsAt = clientSource.indexOf('...sections,')
+    const headAt = clientSource.indexOf('const sessionRow = h(')
+    const sectionsAt = clientSource.indexOf('...sections)')
     assert.ok(elementAt > 0, 'нет корневого элемента попапа')
-    assert.ok(headAt > elementAt, 'нет строки сессии в попапе')
-    assert.ok(sectionsAt > headAt, 'строка сессии не выше предупреждений и фактов')
+    assert.ok(headAt > 0 && headAt < sectionsAt, 'строка сессии не выше предупреждений и фактов')
+    assert.ok(clientSource.indexOf('const actionsBody = h(') > headAt, 'нет тела списка действий')
+    assert.ok(elementAt > sectionsAt, 'тело списка действий не в попапе')
     assert.equal(clientSource.includes("key: 'context'"), false, 'блок context остался в попапе')
   })
 
@@ -182,7 +182,7 @@ export async function run({ test }) {
     const ruKeys = Object.keys(panel.dictionaries.ru).sort()
     const enKeys = Object.keys(panel.dictionaries.en).sort()
     assert.deepEqual(ruKeys, enKeys)
-    for (const key of ['action.switch', 'action.newSpec', 'action.back', 'prompt.newSpec', 'action.refreshShort', 'action.refreshTitle']) {
+    for (const key of ['action.switch', 'action.newSpec', 'action.back', 'prompt.newSpec', 'action.refreshShort', 'action.refreshTitle', 'action.plan']) {
       assert.ok(ruKeys.includes(key), `нет ключа ${key}`)
     }
     assert.equal(ruKeys.includes('action.refresh'), false, 'длинный action.refresh удалён')
@@ -370,31 +370,6 @@ export async function run({ test }) {
     assert.ok((clientSource.match(/reloadRef\.current\?\.\(\)/g) ?? []).length >= 2, 'перезапрос после действия не найден')
   })
 
-  await test('gatesFor: гейты — флаги пяти стадий', () => {
-    const at = '2026-12-01T10:00:00.000Z'
-    const pending = { gate1: 'pending', gate1At: '', gate2: 'pending' }
-    const approved = { gate1: 'approved', gate1At: '2026-12-01', gate2: 'pending' }
-    const ready = { gate1: 'approved', gate1At: '2026-12-01', gate2: 'ready' }
-    // draft и ready: одобрения нет, даже если approvedAt остался от прошлого круга.
-    assert.deepEqual(gatesFor({ stage: 'draft', state: {} }), pending)
-    assert.deepEqual(gatesFor({ stage: 'ready', state: { approvedAt: at } }), pending)
-    // working: Г1 по approvedAt, Г2 не открыт (в том числе без approvedAt).
-    assert.deepEqual(gatesFor({ stage: 'working', state: { approvedAt: at } }), approved)
-    assert.equal(gatesFor({ stage: 'working', state: {} }).gate1, 'pending')
-    // review: Г2 готов только при свежем отчёте.
-    assert.deepEqual(gatesFor({ stage: 'review', state: { approvedAt: at }, hasFreshReport: true }), ready)
-    assert.equal(gatesFor({ stage: 'review', state: { approvedAt: at } }).gate2, 'pending')
-    // done: Г2 готов всегда, Г1 — по approvedAt или по acceptedAt приёмки.
-    assert.deepEqual(gatesFor({ stage: 'done', state: { acceptedAt: '2026-12-05T10:00:00.000Z' } }), {
-      gate1: 'approved', gate1At: '2026-12-05', gate2: 'ready',
-    })
-    assert.deepEqual(gatesFor({ stage: 'done', state: { approvedAt: at } }), ready)
-    assert.deepEqual(gatesFor({ stage: 'done', state: {} }), { gate1: 'pending', gate1At: '', gate2: 'ready' })
-    // Старые имена стадий считаются по новым: reopened нет, completed — done.
-    assert.equal(gatesFor({ stage: 'reopened', state: { approvedAt: at } }).gate1, 'pending')
-    assert.deepEqual(gatesFor({ stage: 'completed', state: { acceptedAt: '2026-12-05T10:00:00.000Z' } }), {
-      gate1: 'approved', gate1At: '2026-12-05', gate2: 'ready',
-    })
-  })
+  // gatesFor — гейты пяти стадий — перенесён в panel-stages.mjs (лимит 400 строк).
 
 }

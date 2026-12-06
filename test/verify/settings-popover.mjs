@@ -1,7 +1,15 @@
 /**
- * Настройки спеки 018 в попапе: модель раздела и его разметка.
- * Ключ, значение, область и элемент управления; старый ответ без `settings`
- * и «сброс» у своего значения спеки (FR-001, FR-002, FR-004).
+ * Страницы попапа и шестерёнка (спека 025, FR-001, FR-002, T-003).
+ *
+ * AC-001…AC-006: в списке действий нет раздела настроек, шестерёнка в шапке
+ * открывает страницу «Настройки», «назад» и `Escape` возвращают список,
+ * значения не меняются; список спек и новая спека — тоже страницы «назад ·
+ * заголовок» без блоков спеки и сессии; выбор и создание спеки закрывают
+ * попап и отправляют ту же команду, что и раньше.
+ *
+ * Модель и разметка проверяются без DOM: компоненты попапа грузятся в vm
+ * через заглушку React (см. panel-stub.mjs), а поведение — по исходнику и по
+ * чистым функциям модели.
  */
 
 import assert from 'node:assert/strict'
@@ -10,75 +18,207 @@ import { loadPanel } from './panel-stub.mjs'
 
 const { clientSource, panel, tRu, tEn } = await loadPanel()
 
-/** Снимок со всеми видами ключей: своё, общее и умолчание. */
-const SETTINGS = [
-  { key: 'review', title: 'Слепое ревью', value: 'blocking', allowed: ['off', 'advisory', 'blocking'], scope: 'spec' },
-  { key: 'batching', title: 'Батчинг', value: 'all', allowed: ['slice', 'all'], scope: 'common' },
-  { key: 'slicesPerRun', title: 'Слайсов за запуск', value: '2', allowed: [], scope: 'default', control: 'number', step: 1 },
-  { key: 'roles', title: 'Роли обсуждения', value: 'auto', allowed: [], scope: 'default', control: 'text', step: 1 },
-]
+/** Исходник без переводов строк: проверки «есть ли вызов» не зависят от CRLF. */
+const source = clientSource.replace(/\r\n/g, '\n')
 
 /**
- * Набор тестов: раздел настроек модели попапа и устойчивость к старым снимкам.
+ * Найти участок исходника от `start` до `end` (исключая): так проверяются
+ * отдельные компоненты, а не весь клиент целиком.
+ * @param {string} start — подстрока начала.
+ * @param {string} end — подстрока конца.
+ */
+function slice(start, end) {
+  const from = source.indexOf(start)
+  assert.ok(from >= 0, `нет участка «${start}»`)
+  const to = source.indexOf(end, from + start.length)
+  assert.ok(to > from, `нет конца «${end}» после «${start}»`)
+  return source.slice(from, to)
+}
+
+/** Тело Popover: от объявления до SpecBar. */
+const popover = () => slice('function Popover(', 'function SpecBar(')
+/** Тело SpecBar: от объявления до возврата модуля. */
+const specBar = () => slice('function SpecBar(', 'return {\n      inject:')
+/** Участок с телом страницы: от `const pageBody` до ряда действий. */
+const pageBody = () => slice('const pageBody =', 'const actionArea =')
+/** Заголовки страниц: модульная функция `pageTitle`. */
+const titleFn = () => slice('function pageTitle(', 'function pickControl(')
+
+/** Снимок попапа с активной спекой, карточкой обсуждения и настройками. */
+const PAYLOAD = {
+  spec: '025-demo',
+  topic: 'Страницы попапа',
+  stage: 'working',
+  sessionName: 'сессия 025',
+  progress: { tasksDone: 1, tasksTotal: 3 },
+  gates: { gate1: 'approved', gate1At: '2026-12-06', gate2: 'pending' },
+  discuss: {},
+  opinions: 'auto',
+  roles: ['analyst'],
+  warnings: ['одобрение устарело: артефакты менялись'],
+  report: 'context/spec/025-demo/verification-report.md',
+  settings: [
+    { key: 'review', title: 'Слепое ревью', value: 'blocking', allowed: ['off', 'advisory', 'blocking'], scope: 'spec', group: 'checks' },
+    { key: 'batching', title: 'Батчинг', value: 'all', allowed: ['slice', 'all'], scope: 'common', group: 'run' },
+  ],
+  specs: [
+    { id: '025', topic: 'текущая', stage: 'working', done: false },
+    { id: '022', topic: 'закрытая', stage: 'done', done: true },
+  ],
+}
+
+/**
+ * Набор тестов: страницы попапа, шестерёнка, «назад», Escape.
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void> }} ctx
  */
 export async function run({ test }) {
-  await test('018/T-005: раздел настроек в попапе — ключ, значение, область, элемент управления', () => {
-    const payload = panel.normalizePayload({ spec: '018-demo', stage: 'working', settings: SETTINGS })
-    assert.equal(payload.settings.length, 4, 'все ключи снимка дошли до модели')
-    const model = panel.popoverModel(payload, tRu)
-    assert.equal(model.settings.label, tRu('label.settings'))
-    assert.equal(model.settings.empty, false)
-    const byKey = Object.fromEntries(model.settings.items.map((item) => [item.key, item]))
-    // AC-001: ключ, текущее значение и допустимые варианты.
-    assert.deepEqual([byKey.review.value, byKey.review.allowed], ['blocking', ['off', 'advisory', 'blocking']])
-    // Область действия видна подписью: спека / общее / умолчание.
-    assert.deepEqual(
-      [byKey.review.scopeLabel, byKey.batching.scopeLabel, byKey.slicesPerRun.scopeLabel],
-      [tRu('settings.spec'), tRu('settings.common'), tRu('settings.default')],
-    )
-    // Перечислимые ключи — переключатель, числовые — поле с шагом, список — поле.
-    assert.deepEqual(
-      [byKey.review.control, byKey.slicesPerRun.control, byKey.roles.control],
-      ['toggle', 'number', 'text'],
-    )
-    assert.equal(byKey.slicesPerRun.step, 1)
-    // Переключатель листает допустимые варианты: blocking → off.
-    assert.equal(byKey.review.next, 'off')
-    assert.equal(byKey.batching.next, 'slice')
-    // Действия — строки команд: той же валидации, что у `key=value` (AC-007).
-    assert.equal(byKey.review.line('off'), '/dspec settings spec review=off')
-    assert.equal(byKey.review.commonLine('off'), '/dspec settings review=off')
-    assert.equal(byKey.review.resetLine, '/dspec settings spec reset review')
-    // «Сброс» есть только у своего значения спеки (AC-008).
-    assert.deepEqual([byKey.review.resettable, byKey.batching.resettable], [true, false])
-    // Разметка: раздел настроек в попапе, действия идут через команду `run`.
-    assert.match(clientSource, /function SettingsSection/)
-    assert.match(clientSource, /model: model\.settings/)
-    assert.match(clientSource, /type: item\.control === 'number' \? 'number' : 'text'/)
-    assert.match(clientSource, /run\(item\.line\(item\.next\)\)/)
-    assert.match(clientSource, /run\(item\.resetLine\)/)
-    // Без активной спеки раздел виден, но запись в спеку недоступна.
-    const idle = panel.popoverModel(panel.normalizePayload({ settings: SETTINGS }), tRu)
-    assert.equal(idle.hasSpec, false)
-    assert.equal(idle.settings.items[0].disabled, true)
-    assert.equal(idle.settings.items[0].line('off'), '/dspec settings review=off')
-    assert.equal(tEn('label.settings'), 'Settings')
+  await test('FR-001/AC-001: в списке действий нет настроек, в шапке — шестерёнка с aria-label', () => {
+    // Настройки ушли из списка действий: секции собираются без них.
+    assert.equal(source.includes('SettingsSection'), false, 'старый раздел настроек остался в клиенте')
+    const pop = popover()
+    assert.equal(pop.includes("key: 'settings-section'"), false, 'настройки снова в списке действий')
+    assert.equal(pop.includes('h(SettingsPage'), true, 'страницы настроек нет вовсе')
+    // Модель списка действий: настройки в нём не появляются.
+    const model = panel.popoverModel(panel.normalizePayload(PAYLOAD), tRu)
+    assert.equal(model.actions.some((action) => action.key === 'settings'), false, 'настройки в ряду действий')
+    assert.equal(model.actions.some((action) => action.kind === 'settings'), false)
+    // Шестерёнка — кнопка шапки с aria-label из словаря.
+    const head = slice("h('div', { style: styles.popoverHead }", '// Список действий — его тело')
+    assert.match(head, /className: 'dspec-gear'/)
+    assert.match(head, /'aria-label': t\('action\.settings'\)/)
+    assert.match(head, /onClick: \(\) => setPage\(/)
+    // aria-label и подпись есть в обоих словарях, иконка — «⚙».
+    assert.equal(tRu('action.settings'), 'настройки')
+    assert.equal(tEn('action.settings'), 'settings')
+    assert.match(head, /\}, '⚙'\)/)
+    // Шестерёнка первой в шапке: за ней точка, текст и закрытие.
+    const gearAt = head.indexOf("className: 'dspec-gear'")
+    assert.ok(gearAt >= 0 && gearAt < head.indexOf('dspec-dot dspec-dot-'), 'шестерёнка не первая')
   })
 
-  await test('018/T-001: старый ответ без settings и без активной спеки не ломает попап', () => {
-    // Старый host поля не шлёт: раздел настроек пуст, остальная модель жива.
-    const old = panel.popoverModel(panel.normalizePayload({ spec: '018-demo', stage: 'ready' }), tRu)
-    assert.equal(old.settings.items.length, 0)
-    assert.equal(old.settings.empty, true)
-    assert.equal(old.header.stage, 'ready')
-    // Мусор вместо массива и пустые элементы не роняют модель.
-    for (const settings of ['x', 42, null, [null], [{ key: 'x' }], [{ key: 'x' }, { title: 42 }]]) {
-      const model = panel.popoverModel(panel.normalizePayload({ spec: '018-demo', settings }), tRu)
-      assert.ok(Array.isArray(model.settings.items), `settings=${JSON.stringify(settings)}`)
+  await test('FR-001/AC-002: шестерёнка открывает страницу «Настройки» без данных спеки и сессии', () => {
+    const pop = popover()
+    // Страница выбирается до отрисовки секций: тело действий — отдельный узел.
+    assert.match(pop, /const pageBody = page === 'picker'/)
+    assert.match(pop, /page === 'settings'\n(\s*)\? h\(SettingsPage, \{ model: model\.settings, t, run \}\)/)
+    // У страницы свой заголовок и кнопка «назад» в общей шапке.
+    assert.match(pop, /const pageHead = h\('div', \{ key: 'page-head', style: styles\.pageHead \}/)
+    assert.match(pop, /pageTitle\(page, t\)/)
+    // Данные спеки, сессия, обсуждение и предупреждения — только в actionsBody.
+    const body = slice('const sessionRow = h(', 'const element = h(')
+    for (const marker of ["key: 'session-row'", 'const actionsBody = h(', '...sections']) {
+      assert.ok(body.includes(marker), `в теле списка действий нет ${marker}`)
     }
-    // Пустой элемент доходит обезвреженным: ключ, пустое значение, умолчание.
-    const blank = panel.normalizePayload({ settings: [{ key: 'x', title: 42 }] }).settings[0]
-    assert.deepEqual([blank.key, blank.title, blank.value, blank.scope, blank.allowed.length, blank.step], ['x', '42', '', 'default', 0, 1])
+    // На страницах тело действий не рисуется: у них только шапка и pageBody.
+    assert.match(pop, /page === 'actions' \? actionsBody : pageHead/)
+    assert.match(pop, /page === 'actions' \? actionArea : pageBody/)
+    // Заголовки страниц — в модели и в словаре.
+    const model = panel.popoverModel(panel.normalizePayload(PAYLOAD), tRu)
+    assert.equal(model.pages.titles.settings, tRu('label.settings'))
+    assert.equal(model.settings.title, tRu('label.settings'))
+    assert.deepEqual([...model.pages.names], ['actions', 'picker', 'input', 'settings'])
+    // Страница настроек — карточки с группами; строки «обсуждение» в ней нет.
+    const settingsPage = slice('function SettingsPage(', 'function Popover(')
+    assert.equal(settingsPage.includes('discuss'), false, 'страница настроек тянет обсуждение')
+    assert.equal(settingsPage.includes('model.session'), false, 'страница настроек тянет сессию')
+    assert.equal(settingsPage.includes('warnings'), false, 'страница настроек тянет предупреждения')
+  })
+
+  await test('FR-001/AC-003: «назад» и Escape возвращают список действий, значения не меняются', () => {
+    const pop = popover()
+    // «Назад» — часть общей шапки страницы; onClick только меняет страницу.
+    assert.match(pop, /const back = h\('button', \{\n(\s*)ref: backRef,/)
+    assert.match(pop, /onClick: \(\) => setPage\('actions'\)/)
+    const backBlock = slice('const back = h(', '// Шапка страницы')
+    assert.equal(backBlock.includes('run('), false, '«назад» отправляет команду')
+    // Фокус попадает на «назад» при открытии страницы.
+    assert.match(pop, /backRef\.current\?\.focus\?\.\(\)/)
+    // Escape: сначала страница, потом попап — в SpecBar, где живёт open.
+    const bar = specBar()
+    assert.match(bar, /if \(page !== 'actions'\) \{/)
+    assert.match(bar, /setPage\('actions'\)\n(\s*)return/)
+    assert.match(bar, /setOpen\(false\)\n(\s*)headRef\.current\?\.focus\(\)/)
+    const onKey = slice('const onKey = (event) => {', 'const onPointer = ')
+    assert.ok(onKey.indexOf("page !== 'actions'") < onKey.indexOf('setOpen(false)'),
+      'Escape закрывает попап раньше страницы')
+    // Страница — состояние SpecBar, а не Popover: Escape её видит.
+    assert.match(bar, /const \[page, setPage\] = React\.useState\('actions'\)/)
+    assert.match(bar, /page, setPage \}\) : null/)
+    // Подсказка «ⓘ» гасит свой Escape и не закрывает страницу (AC-013).
+    const tip = slice('function InfoTip(', 'function ToggleControl(')
+    assert.match(tip, /event\.stopPropagation\?\.\(\)/)
+    // Возврат к списку действий — без команд: ни `run`, ни `act` в onKey.
+    assert.equal(onKey.includes('run('), false, 'Escape отправляет команду')
+  })
+
+  await test('FR-002/AC-004: список спек — страница с «назад · заголовок», без блоков спеки', () => {
+    const pop = popover()
+    const body = pageBody()
+    // Заголовок страницы выбирается по её имени (модульная функция).
+    assert.match(titleFn(), /if \(page === 'picker'\) return t\('picker\.title'\)/)
+    assert.equal(tRu('picker.title'), 'Выбор спеки')
+    assert.equal(tEn('picker.title'), 'Choose a spec')
+    // На странице только «назад», заголовок и список спек.
+    const picker = slice("const pageBody = page === 'picker'", ": page === 'input'")
+    assert.match(picker, /model\.picker\.specs\.map/)
+    for (const marker of ['progress', 'gates', 'warnings', 'SettingsPage', 'session']) {
+      assert.equal(picker.includes(marker), false, `в списке спек рисуется ${marker}`)
+    }
+    // Ряд действий на страницах не рисуется вовсе.
+    assert.match(pop, /const actionArea = page === 'actions'/)
+    // Список спек показывает стадию, которую даёт host (FR-005).
+    assert.match(picker, /spec\.stage === '' \? t\('label\.empty'\) : spec\.stage/)
+    assert.ok(body.includes("page === 'input'"), 'нет страницы новой спеки')
+  })
+
+  await test('FR-002/AC-005: новая спека — только «назад», заголовок, поле и кнопка', () => {
+    const input = slice(": page === 'input'", ': page === \'settings\'')
+    assert.match(input, /id: 'dspec-new-spec'/)
+    assert.match(input, /onChange: \(event\) => setDraft\(event\.target\.value\)/)
+    assert.match(input, /onClick: \(\) => submitNewSpec\(\)/)
+    // Заголовок и подсказка — из словаря.
+    assert.equal(tRu('input.title'), 'Новая спека')
+    assert.equal(tEn('input.title'), 'New spec')
+    assert.match(input, /t\('prompt\.newSpec'\)/)
+    // Никаких блоков спеки, сессии, прогресса и настроек на странице нет.
+    for (const marker of ['progress', 'gates', 'warnings', 'discuss', 'SettingsPage']) {
+      assert.equal(input.includes(marker), false, `на странице создания спеки ${marker}`)
+    }
+  })
+
+  await test('FR-002/AC-006: выбор и создание спеки закрывают попап и шлют команду', () => {
+    const pop = popover()
+    // Выбор: та же команда `/dspec switch <id>` и закрытие попапа.
+    assert.match(pop, /run\(`\/dspec switch \$\{spec\.id\}`\)\n(\s*)close\(\)/)
+    // Создание: тема уходит в `/dspec new`, попап закрывается; пустая — нет.
+    assert.match(pop, /const topic = draft\.trim\(\)\n(\s*)if \(topic === ''\) return\n(\s*)run\(`\/dspec new \$\{topic\}`\)\n(\s*)close\(\)/)
+    // Кнопка создания ждёт непустую тему: пустой ввод не отправляется.
+    assert.match(pop, /disabled: draft\.trim\(\) === ''/)
+    // Открытие страницы перезапрашивает снимок: список спек не устаревает.
+    assert.match(pop, /if \(action\.kind === 'picker'\) \{\n(\s*)\/\/ Список спек мог устареть[\s\S]*?refresh\?\.\(\)\n(\s*)setPage\('picker'\)/)
+    assert.match(pop, /setPage\('input'\)/)
+  })
+
+  await test('страницы: словари совпадают, заголовки и подписи на месте', () => {
+    const ruKeys = Object.keys(panel.dictionaries.ru).sort()
+    const enKeys = Object.keys(panel.dictionaries.en).sort()
+    assert.deepEqual(ruKeys, enKeys)
+    for (const key of ['action.settings', 'settings.back', 'picker.title', 'input.title', 'label.settings']) {
+      assert.ok(ruKeys.includes(key), `нет ключа ${key}`)
+    }
+    // «Назад» — своя подпись страницы, общая для всех трёх страниц.
+    assert.equal(tRu('settings.back'), 'назад')
+    assert.equal(tEn('settings.back'), 'back')
+    // У списка действий заголовка нет: страница — это состояние, не надпись.
+    const model = panel.popoverModel(panel.normalizePayload(PAYLOAD), tRu)
+    assert.equal(model.pages.titles.actions, undefined)
+    // Старая кнопка «назад» набора действий осталась в словаре: ею подписана
+    // страница («← назад»), но заголовок списка действий не рисуется.
+    assert.ok('action.back' in panel.dictionaries.ru)
+    // Экранная стилизация шапки страницы: заголовок усекается, не переносится.
+    assert.equal(panel.styles.pageHead.display, 'flex')
+    assert.equal(panel.styles.pageTitle.textOverflow, 'ellipsis')
+    assert.equal(panel.styles.pageTitle.whiteSpace, 'nowrap')
+    assert.equal(panel.styles.gear.background, 'transparent')
   })
 }

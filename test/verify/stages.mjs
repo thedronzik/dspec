@@ -7,8 +7,11 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { allTasksDone, createSpec, deriveStage, markSpecCompleted, STAGES, stageFromFiles } from '../../lib/state.js'
-import { nextStepFor, stageWithReport } from '../../lib/index.js'
+import { allTasksDone, createSpec, deriveStage, markSpecCompleted, specFiles, STAGES, stageFromFiles, stateForSpec } from '../../lib/state.js'
+import { DEFAULTS, nextStepFor, stageWithReport } from '../../lib/index.js'
+import { contextSectionText } from '../../lib/router.js'
+import { createCommandContext } from '../../lib/commands/context.js'
+import { commandHost, workspaceWithSpec } from './accept-stale.mjs'
 import { GOOD_SPEC, specWithFrs } from './checks.mjs'
 
 /** Покрытие FR в слайсе: `FR-001,FR-002,…`. */
@@ -144,5 +147,104 @@ export async function run({ test, tmp }) {
     assert.equal(await markSpecCompleted(spec.specDir), true)
     assert.match(await readFile(specFile, 'utf8'), /Status:\**\s*Completed/)
     assert.equal(await deriveStage(spec.specDir, {}), 'done')
+  })
+
+  await test('ready без плана: draft и подсказка называет недостающий артефакт (FR-001 спеки 023)', async () => {
+    const workspace = path.join(tmp, 'ws-stages-missing-plan')
+    await mkdir(path.join(workspace, '.dspec'), { recursive: true })
+    const spec = await createSpec(workspace, 'context/spec', 'Без плана', '# {{TOPIC}}')
+    // Спека проходит механические проверки, плана нет вовсе: ни техспеки, ни tasks.md.
+    await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+    // Один createdAt в state.json: стадия считается по файлам, не по истории сессии.
+    const state = stateForSpec(spec.dir)
+    await writeFile(path.join(spec.specDir, 'state.json'), JSON.stringify(state))
+    await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify(state))
+
+    // Стадия — draft, и specFiles называет оба отсутствующих файла в общем порядке.
+    const files = specFiles(spec.specDir, state)
+    assert.equal(files.missingPlan.join(','), 'technical-considerations.md,tasks.md')
+    assert.equal(await deriveStage(spec.specDir, state), 'draft')
+
+    // Подсказка следующего шага называет недостающие артефакты и команду
+    // `/dspec plan` — рычаг стадии draft (FR-003 спеки 024), а не build.
+    const next = nextStepFor('draft', files.specOk, files.hasOpenQuestions, files.missingPlan)
+    assert.equal(next.step, 'spec')
+    assert.equal(next.text, 'добрать план: нет technical-considerations.md, tasks.md — /dspec plan, build на draft работы не начинает')
+    // Без списка — общий текст шага: старые вызовы не изменились по смыслу и
+    // тоже называют /dspec plan.
+    assert.deepEqual(
+      nextStepFor('draft', true, false),
+      { step: 'spec', text: 'дописать артефакты так, чтобы проверки прошли: /dspec plan, build на draft работы не начинает' },
+    )
+    assert.equal(nextStepFor('draft', true, false, []).text, nextStepFor('draft', true, false).text)
+    // Приоритет прежний: открытый вопрос объясняется раньше неполного плана.
+    assert.match(nextStepFor('draft', true, true, files.missingPlan).text, /открытые вопросы/)
+    assert.match(nextStepFor('draft', false, false, files.missingPlan).text, /заполнить функциональную спеку/)
+
+    // Секция промпта: причина названа один раз, оба файла в тексте шага.
+    const section = contextSectionText({ workspace })
+    assert.match(section, /стадия `draft`/)
+    assert.match(section, /Следующий шаг: добрать план: нет technical-considerations\.md, tasks\.md/)
+    assert.equal((section.match(/technical-considerations\.md/g) ?? []).length, 1, 'причина названа дважды')
+
+    // quick без плана: стадия как раньше, и подсказка — прежний текст.
+    const quickWorkspace = path.join(tmp, 'ws-stages-missing-plan-quick')
+    await mkdir(path.join(quickWorkspace, '.dspec'), { recursive: true })
+    const quick = await createSpec(quickWorkspace, 'context/spec', 'Быстрая правка', '# {{TOPIC}}')
+    await writeFile(
+      path.join(quick.specDir, 'functional-spec.md'),
+      `${GOOD_SPEC}\n- **Mode:** quick\n`,
+    )
+    const quickState = stateForSpec(quick.dir)
+    await writeFile(path.join(quickWorkspace, '.dspec', 'state.json'), JSON.stringify(quickState))
+    const quickFiles = specFiles(quick.specDir, quickState)
+    assert.deepEqual(quickFiles.missingPlan, [])
+    assert.equal(await deriveStage(quick.specDir, quickState), 'ready')
+    assert.deepEqual(
+      nextStepFor('ready', quickFiles.specOk, quickFiles.hasOpenQuestions, quickFiles.missingPlan),
+      nextStepFor('ready'),
+    )
+    const quickSection = contextSectionText({ workspace: quickWorkspace })
+    assert.match(quickSection, /стадия `ready`/)
+    assert.match(quickSection, /build/)
+    assert.doesNotMatch(quickSection, /technical-considerations\.md|добрать план/)
+  })
+
+  await test('подпись стадии: неполный план называет файлы, а не провал проверки задач (T-002)', async () => {
+    // Спека проходит механические проверки; плана нет вовсе. У не-quick спеки
+    // без `tasks.md` и техспеки `tasksOk` тоже false: подпись обязана назвать
+    // отсутствующие файлы, а не «проверки задач не проходят» (FR-001, 023).
+    const { dir, specDir } = await workspaceWithSpec('dspec-023-stage-label-')
+    await writeFile(path.join(specDir, 'functional-spec.md'), GOOD_SPEC)
+    // Один createdAt в state.json — ни стадии, ни истории сессии.
+    const state = { spec: '001-demo', createdAt: '2026-12-06T09:00:00.000Z' }
+    await writeFile(path.join(specDir, 'state.json'), JSON.stringify(state))
+    await writeFile(path.join(dir, '.dspec', 'state.json'), JSON.stringify(state))
+    assert.equal(await deriveStage(specDir, state), 'draft')
+
+    const commandContext = createCommandContext({ ctx: { get: () => undefined }, config: { ...DEFAULTS } })
+    assert.equal(
+      commandContext.stageLabel(specDir, 'draft'),
+      'draft (осталось: technical-considerations.md, tasks.md)',
+    )
+    // Тот же текст виден в ответе /dspec — строкой «Активная: … · стадия …».
+    const answer = await commandHost().run(dir, '')
+    assert.ok(answer.text.includes('Активная: 001-demo · стадия draft (осталось: technical-considerations.md, tasks.md)'), answer.text)
+    assert.ok(answer.text.includes('Дальше: добрать план: нет technical-considerations.md, tasks.md'), answer.text)
+
+    // Полный план, но проверка задач не прошла: прежний текст подписи остаётся,
+    // потому что файлы на месте — проблема не в их отсутствии.
+    await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech')
+    await writeFile(path.join(specDir, 'tasks.md'), '- [ ] T-001 — нет слайса\n')
+    const files = specFiles(specDir)
+    assert.deepEqual(files.missingPlan, [])
+    assert.equal(files.tasksOk, false)
+    assert.equal(commandContext.stageLabel(specDir, 'draft'), 'draft (проверки задач не проходят, build недоступен)')
+    // Полный и проходящий план у `draft` — прежняя подпись «работы ещё не
+    // спланированы»; у `ready` — «build доступен», как и раньше.
+    await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: схема и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — схема [Agent: coder]\n  - [ ] T-002 — тест [Agent: reviewer]\n')
+    assert.equal(specFiles(specDir).tasksOk, true)
+    assert.equal(commandContext.stageLabel(specDir, 'draft'), 'draft (спека заполнена, работы ещё не спланированы)')
+    assert.equal(commandContext.stageLabel(specDir, 'ready'), 'ready (build доступен)')
   })
 }

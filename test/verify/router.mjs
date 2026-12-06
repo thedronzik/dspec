@@ -9,7 +9,7 @@ import path from 'node:path'
 
 import { createSpec, deriveStage } from '../../lib/state.js'
 import { STAGE_ASSETS, nextStepFor, stageWithReport } from '../../lib/index.js'
-import { buildStep, checksFor, contextSectionText, machineChecks, NEXT_STEPS, nextStep, stageOf, STAGES } from '../../lib/router.js'
+import { buildStep, checksFor, commandForStage, commandForStep, contextSectionText, machineChecks, NEXT_STEPS, nextStep, specGaps, STAGE_COMMAND, stageOf, STAGES } from '../../lib/router.js'
 import { GOOD_SPEC } from './checks.mjs'
 
 /**
@@ -200,5 +200,97 @@ export async function run({ test, tmp }) {
     assert.equal(buildStep('sliced').action, 'approve')
     assert.equal(buildStep('approved').action, 'implement')
     assert.equal(buildStep('completed').action, 'done')
+  })
+
+  // --- Спека 024: причина и команда называются явно (FR-002, FR-003) ---
+
+  await test('AC-005/FR-003: NEXT_STEPS.draft называет /dspec plan', () => {
+    // draft закрывается ровно одной командой — рычагом стадии (FR-003).
+    assert.equal(NEXT_STEPS.draft.step, 'spec')
+    assert.match(NEXT_STEPS.draft.text, /\/dspec plan/)
+    assert.equal(nextStep('draft').text, NEXT_STEPS.draft.text)
+    assert.equal(commandForStep(nextStep('draft').step), '/dspec plan')
+    // Остальные стадии команду не поменяли: их рычаги прежние.
+    assert.match(NEXT_STEPS.ready.text, /\/dspec build/)
+    assert.match(NEXT_STEPS.working.text, /\/dspec build/)
+    assert.match(NEXT_STEPS.review.text, /\/dspec accept/)
+    assert.match(NEXT_STEPS.done.text, /закрыта/)
+    // Устаревшей подсказки «правка текстом или /dspec new» больше нет.
+    assert.doesNotMatch(NEXT_STEPS.draft.text, /\/dspec new/)
+  })
+
+  await test('AC-007: отказ build на draft называет /dspec plan и недостающий артефакт', () => {
+    const missing = buildStep('draft', false, ['technical-considerations.md'])
+    assert.equal(missing.action, 'blocked')
+    assert.match(missing.text, /\/dspec plan/)
+    assert.match(missing.text, /technical-considerations\.md/)
+    // Оба отсутствующих файла перечислены (спека 023: порядок общий с specFiles).
+    const both = buildStep('draft', false, ['technical-considerations.md', 'tasks.md'])
+    assert.match(both.text, /нет technical-considerations\.md, tasks\.md/)
+    assert.match(both.text, /\/dspec plan/)
+    // Нет файлов — проблемы проверок: отказ называет первую конкретную.
+    const failed = buildStep('draft', false, [], ['functional-spec.md: AC-001 — не When …, then …'])
+    assert.equal(failed.action, 'blocked')
+    assert.match(failed.text, /\/dspec plan/)
+    assert.match(failed.text, /AC-001/)
+    // Ни файлов, ни проблем — общий текст всё равно зовёт в /dspec plan.
+    assert.match(buildStep('draft').text, /\/dspec plan/)
+    // quick по-прежнему одобряется: у quick плана нет по замыслу.
+    assert.equal(buildStep('draft', true, ['tasks.md']).action, 'approve')
+  })
+
+  await test('specGaps: отсутствующие файлы и проблемы проверок с именем файла', () => {
+    // Проблематные файлы не дублируются именем в problems, но есть в missing.
+    const gaps = specGaps({ missingPlan: ['tasks.md'], problems: [], specProblems: [], tasksProblems: [], hasTasks: false })
+    assert.deepEqual(gaps.missing, ['tasks.md'])
+    // Отсутствующий tasks.md не повторяется проблемой «нет файла tasks.md».
+    assert.deepEqual(gaps.problems, [])
+    // На месте, но с провалом — проблема с адресом файла.
+    const failed = specGaps({
+      missingPlan: [],
+      specProblems: [],
+      tasksProblems: ['FR-004 не покрыт ни одним слайсом'],
+      hasTasks: true,
+    })
+    assert.deepEqual(failed.problems, ['tasks.md: FR-004 не покрыт ни одним слайсом'])
+  })
+
+  await test('AC-005/AC-008: /dspec на draft называет причину и /dspec plan', async () => {
+    const workspace = path.join(tmp, 'ws-024-draft-call')
+    await mkdir(path.join(workspace, '.dspec'), { recursive: true })
+    const spec = await createSpec(workspace, 'context/spec', 'Рычаг draft', '# {{TOPIC}}')
+    await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+    await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify({ spec: spec.dir }))
+    const section = contextSectionText({ workspace })
+    // Причина — конкретные файлы, команда — /dspec plan.
+    assert.match(section, /стадия `draft`/)
+    assert.match(section, /Следующий шаг: добрать план: нет technical-considerations\.md, tasks\.md/)
+    assert.match(section, /\/dspec plan/)
+  })
+
+  await test('AC-008: инвариант «стадия → одна команда» для всех пяти стадий', () => {
+    // Единственная таблица команд: draft → plan, ready/working → build,
+    // review → accept, done → замечание обычным текстом (FR-003 спеки 024).
+    assert.deepEqual(STAGE_COMMAND, {
+      draft: '/dspec plan',
+      ready: '/dspec build',
+      working: '/dspec build',
+      review: '/dspec accept',
+      done: '/dspec <замечание>',
+    })
+    // Последний шаг статуса называет ту же команду, что и инвариант.
+    for (const stage of STAGES) {
+      const text = `${nextStepFor(stage).text} ${nextStep(stage).text}`
+      if (stage === 'done') continue
+      const command = commandForStage(stage)
+      assert.ok(text.includes(command) || commandForStep(nextStep(stage).step) === command,
+        `стадия ${stage}: подсказка не называет ${command}: ${text}`)
+      assert.equal(commandForStep(nextStep(stage).step), command, `стадия ${stage}: шаг и стадия расходятся`)
+    }
+    // /dspec на draft печатает ровно /dspec plan — и в строке шага, и в списке действий.
+    assert.equal(commandForStep(nextStepFor('draft', true, false).step), '/dspec plan')
+    assert.equal(commandForStep(nextStepFor('draft', true, false, ['tasks.md']).step), '/dspec plan')
+    // Неизвестный шаг не угадывается: общая подсказка статуса.
+    assert.equal(commandForStep('нет-такого'), '/dspec')
   })
 }

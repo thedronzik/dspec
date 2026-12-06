@@ -393,4 +393,6 @@ export async function run({ test }) {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  // Спека 024, Slice 1: команда `/dspec plan [замечание]` — test/verify/plan-command.mjs
 }
