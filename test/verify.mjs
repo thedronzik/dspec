@@ -2,8 +2,8 @@
  * Раннер тестов dspec: без DSH и без модели.
  * Наборы лежат в test/verify/*.mjs и экспортируют run({ test, tmp }).
  * Проверяем то, что легко сломать: транслит, нумерацию, создание каталога,
- * разбор аргументов, стадии, роутер, механические проверки, контекст промпта
- * и сборку промптов implement/verify.
+ * разбор аргументов, стадии, роутер, механические проверки, контекст промпта,
+ * сборку промптов implement/verify и цитату этапа (test/verify/quote.mjs).
  */
 
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -24,6 +24,9 @@ import { run as runBudget } from './verify/budget.mjs'
 import { run as runProject } from './verify/project.mjs'
 import { run as runSettings } from './verify/settings.mjs'
 import { run as runCommands } from './verify/commands.mjs'
+import { run as runQuote } from './verify/quote.mjs'
+import { run as runOpinions } from './verify/opinions.mjs'
+import { run as runDiscuss } from './verify/discuss.mjs'
 import { run as runPanelHost } from './verify/panel-host.mjs'
 import { run as runPanel } from './verify/panel.mjs'
 import { run as runPanelModel } from './verify/panel-model.mjs'
@@ -57,6 +60,9 @@ await runBudget({ test, tmp })
 await runProject({ test, tmp })
 await runSettings({ test, tmp })
 await runCommands({ test, tmp })
+await runQuote({ test })
+await runOpinions({ test, tmp })
+await runDiscuss({ test, tmp })
 await runPanelHost({ test, tmp })
 await runPanel({ test, tmp })
 await runPanelModel({ test, tmp })

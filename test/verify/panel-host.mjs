@@ -9,6 +9,7 @@ import path from 'node:path'
 import { apply, buildStageMessage, orderSpecs } from '../../lib/index.js'
 import { formatSpecQuote, progressText, specStatusOf, statusPayload, UNKNOWN_STATUS } from '../../lib/status-ui.js'
 import { writeSpecState } from '../../lib/state.js'
+import { GOOD_SPEC } from './checks.mjs'
 
 /** Подделка DSH: ловит маршрут панели и отдаёт снимок по GET. */
 function hostOf(workspace, get = (name) => (name === 'workingDirectory' ? { defaultDirectory: workspace } : undefined)) {
@@ -194,43 +195,40 @@ export async function run({ test }) {
     assert.equal(statusPayload({ stage: 'нет-такой' }).stage, 'draft')
     assert.equal(statusPayload({}).stage, 'draft')
 
+    // FR-001: без прогресса и отдельной подписи состояния — одна стадия в строке `◆`.
     const quote = formatSpecQuote({
       spec: '006-ui',
       stage: 'ready',
       topic: 'панель статуса',
       next: '/dspec build',
-      progress: { slicesDone: 1, slicesTotal: 3 },
     })
-    assert.match(quote, /^> ◆ 006-ui · ready$/m)
-    assert.match(quote, /^> \*\*stage\*\* ready · \*\*topic\*\* панель статуса$/m)
-    assert.match(quote, /^> \*\*progress\*\* 1\/3 slices$/m)
+    assert.match(quote, /^> ◆ 006-ui · ready · панель статуса$/m)
     assert.match(quote, /^> \*\*next\*\* \/dspec build$/m)
     assert.ok(!quote.includes('<'), 'цитата без HTML')
-    assert.equal(/\*\*status\*\*/.test(quote), false, 'отдельного статуса в цитате нет')
+    assert.doesNotMatch(quote, /\*\*status\*\*|\*\*stage\*\*|\*\*progress\*\*/, 'второго слова состояния и прогресса нет')
     // Порядок строк фиксирован: цитату копируют в конец ответа целиком.
-    assert.equal(quote.split('\n').length, 4)
+    assert.equal(quote.split('\n').length, 2)
     const full = formatSpecQuote({
       spec: '006-ui',
       stage: 'review',
       topic: 'панель',
       next: '/dspec accept',
       action: 'принять результат и закрыть',
-      progress: { slicesDone: 9, slicesTotal: 10, tasksDone: 47, tasksTotal: 48, currentTask: 'T-045' },
       gates: { gate1: 'approved', gate1At: '2026-12-05', gate2: 'pending' },
+      errors: ['tasks.md: слайс «схема» без тест-задачи', 'одобрение устарело'],
       warnings: ['одобрение устарело', 'ещё одна'],
       note: '■ build: blocked — незакрытые задачи T-045',
     })
-    assert.match(full, /^> ◆ 006-ui · review$/m)
-    assert.match(full, /^> \*\*stage\*\* review · \*\*topic\*\* панель$/m)
-    assert.match(full, /^> \*\*progress\*\* 9\/10 slices · 47\/48 tasks · now T-045$/m)
+    assert.match(full, /^> ◆ 006-ui · review · панель$/m)
+    assert.match(full, /^> \*\*errors\*\* 2 — tasks\.md: слайс «схема» без тест-задачи \(\+1\)$/m)
     assert.match(full, /^> \*\*gates\*\* G1 approved 2026-12-05 · G2 not open$/m)
     assert.match(full, /^> \*\*next\*\* \/dspec accept — принять результат и закрыть$/m)
     assert.match(full, /^> \*\*warnings\*\* одобрение устарело \(\+1\)$/m)
     assert.match(full, /^> ■ build: blocked — незакрытые задачи T-045$/m)
     assert.ok(full.trimEnd().endsWith('■ build: blocked — незакрытые задачи T-045'), 'итог — последняя строка цитаты')
-    // Без темы строка не выдумывает значения: печатается только стадия.
-    assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft' }), /^> \*\*stage\*\* draft$/m)
-    assert.match(formatSpecQuote({ spec: '001-a', stage: 'done' }), /^> \*\*stage\*\* done$/m)
+    // Без темы строка `◆` не наращивает разделитель: печатаются спека и стадия.
+    assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft' }), /^> ◆ 001-a · draft$/m)
+    assert.match(formatSpecQuote({ spec: '001-a', stage: 'done' }), /^> ◆ 001-a · done$/m)
     // Старое имя стадии в цитате печатается уже в новой модели.
     assert.match(formatSpecQuote({ spec: '001-a', stage: 'completed' }), /^> ◆ 001-a · done$/m)
 
@@ -270,8 +268,8 @@ export async function run({ test }) {
       specsDir: 'context/spec',
       specQuote: quote,
     })
-    assert.match(message, /◆ 006-ui · ready/)
-    assert.match(message, /\*\*stage\*\* ready/)
+    assert.match(message, /◆ 006-ui · ready · панель статуса/)
+    assert.match(message, /\*\*next\*\* \/dspec build/)
   })
 
   await test('status-ui: no-store и новый снимок после смены state.json', async () => {
@@ -372,9 +370,10 @@ export async function run({ test }) {
       const specDir = path.join(workspace, 'context', 'spec', '006-demo')
       await mkdir(path.join(workspace, '.dspec', 'sessions'), { recursive: true })
       await mkdir(specDir, { recursive: true })
-      await writeFile(path.join(specDir, 'functional-spec.md'), '# Functional Specification: Демо\n\n- **Status:** Draft\n', 'utf8')
-      // После замечания спека снова в ready: файл задач остался, одобрение снято.
-      await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: работа [FR-001]**\n  - [ ] T-001 — работа\n', 'utf8')
+      // После замечания спека снова в ready: полные артефакты, одобрение снято.
+      await writeFile(path.join(specDir, 'functional-spec.md'), GOOD_SPEC, 'utf8')
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech', 'utf8')
+      await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: работа и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — тест [Agent: reviewer]\n', 'utf8')
       await writeFile(path.join(specDir, 'state.json'), JSON.stringify({ stage: 'ready' }), 'utf8')
       await writeFile(path.join(workspace, '.dspec', 'sessions', 'abc.json'), JSON.stringify({
         spec: '006-demo',

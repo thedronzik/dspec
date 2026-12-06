@@ -25,11 +25,23 @@ export async function run({ test, tmp }) {
       path.join(spec.specDir, 'functional-spec.md'),
       '# Functional Specification: Активная спека\n\n- **Status:** Draft\n\nFR-001 — требование.\nAC-001 — When да, then нет.\n',
     )
+    // Полный набор артефактов проходит проверки — спека готова (FR-003).
+    await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
+    await writeFile(
+      path.join(spec.specDir, 'tasks.md'),
+      '- [ ] **Slice 1: работа и тест [FR-001]**\n  - [ ] T-001 — сделать [Agent: coder]\n  - [ ] T-002 — тест [Agent: reviewer]\n',
+    )
     await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify({ spec: spec.dir, stage: 'draft' }))
     const text = contextSectionText({ workspace })
     assert.match(text, /001-aktivnaya-speka/)
-    assert.match(text, /стадия `draft`/)
+    assert.match(text, /стадия `ready`/)
     assert.match(text, /Следующий шаг/)
+    // Открытый вопрос к пользователю возвращает спеку в черновик, и шаг его называет.
+    await writeFile(path.join(spec.specDir, 'functional-spec.md'),
+      '# Functional Specification: Активная спека\n\n- **Status:** Draft\n\nFR-001 — требование.\nAC-001 — When да, then нет.\n\n- Поле X? [NEEDS CLARIFICATION: какое поле X]\n')
+    const withQuestion = contextSectionText({ workspace })
+    assert.match(withQuestion, /стадия `draft`/)
+    assert.match(withQuestion, /Следующий шаг: ответить на открытые вопросы/)
   })
 
   await test('contextSectionText: читает state.json спеки, а не указатель сессии', async () => {
@@ -80,7 +92,7 @@ export async function run({ test, tmp }) {
     assert.deepEqual(machineChecks(spec.specDir), { ok: true, problems: [] })
   })
 
-  await test('stageOf: draft → ready по tasks.md', async () => {
+  await test('stageOf: draft → ready по готовности артефактов', async () => {
     const workspace = path.join(tmp, 'ws-stageof')
     await mkdir(workspace, { recursive: true })
     const spec = await createSpec(workspace, 'context/spec', 'Стадии роутера', '# {{TOPIC}}')
@@ -88,7 +100,12 @@ export async function run({ test, tmp }) {
     // Техрешение без задач — всё ещё draft: план работ не готов.
     await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
     assert.equal(await stageOf(spec.specDir, {}), 'draft')
-    await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n')
+    // Непустого tasks.md мало (FR-003): нужны проходящие проверки спек и задач.
+    await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+    await writeFile(
+      path.join(spec.specDir, 'tasks.md'),
+      '- [ ] **Slice 1: схема и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — схема [Agent: coder]\n  - [ ] T-002 — тест [Agent: reviewer]\n',
+    )
     assert.equal(await stageOf(spec.specDir, {}), 'ready')
   })
 
@@ -126,16 +143,17 @@ export async function run({ test, tmp }) {
     const workspace = path.join(tmp, 'ws-lifecycle')
     await mkdir(workspace, { recursive: true })
     const spec = await createSpec(workspace, 'context/spec', 'Цикл', '# {{TOPIC}}')
+    await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
     await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
     const tasksFile = path.join(spec.specDir, 'tasks.md')
-    await writeFile(tasksFile, '- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — миграция [Agent: coder]\n')
+    await writeFile(tasksFile, '- [ ] **Slice 1: схема и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — миграция [Agent: coder]\n  - [ ] T-002 — тест [Agent: reviewer]\n')
     assert.equal(await deriveStage(spec.specDir, {}), 'ready')
     assert.equal(nextStepFor(await deriveStage(spec.specDir, {})).step, 'gate1')
     // Одобрение объёма: /dspec build пишет working.
     const state = { stage: 'working', approvedAt: '2026-12-06T09:00:00.000Z' }
     assert.equal(await deriveStage(spec.specDir, state), 'working')
     assert.equal(nextStepFor(await deriveStage(spec.specDir, state)).step, 'implement')
-    await writeFile(tasksFile, '- [x] **Slice 1: схема [FR-001]**\n  - [x] T-001 — миграция [Agent: coder]\n')
+    await writeFile(tasksFile, '- [x] **Slice 1: схема и тест [FR-001,FR-002,FR-003]**\n  - [x] T-001 — миграция [Agent: coder]\n  - [x] T-002 — тест [Agent: reviewer]\n')
     // Задачи закрыты, отчёта нет — работы идут.
     assert.equal(await deriveStage(spec.specDir, state), 'working')
     await writeFile(path.join(spec.specDir, 'verification-report.md'), '# Verification Report\n')

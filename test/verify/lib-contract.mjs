@@ -93,9 +93,10 @@ export async function run({ test }) {
     const client = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
     assert.ok(client.length > 10_000, 'client.js не пуст и не урезан')
     // AC-003: пин по sha256; обновлён осознанно в спеке 015 (пять стадий,
-    // без слоя статуса: ни `status`, ни `scenario` в снимке клиента).
+    // без слоя статуса: ни `status`, ни `scenario` в снимке клиента) и в спеке 017
+    // (переключатель «обсуждение» в попапе, AC-016).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, 'a7b26a5ab930729733b6a1a5ee68257517ea133a2c587120704c5d14bd5408d2', 'client.js изменён вне спеки 015')
+    assert.equal(digest, 'ce5c5ef2663a4237fccd9508749c73f5df2e6923c131217a10f37d865a796351', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')

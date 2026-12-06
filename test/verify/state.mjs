@@ -224,11 +224,13 @@ export async function run({
       assert.equal((await readState(workspace, config.stateFile)).stage, 'review')
       // state.json спеки: чтение и deriveStage.
       await writeFile(path.join(spec.specDir, 'state.json'), JSON.stringify({ stage: 'approved', approvedAt: '2026-12-02T10:00:00.000Z' }))
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
+      await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
+      await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
+      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: схема и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — тест [Agent: reviewer]\n')
       assert.equal(await deriveStage(spec.specDir, await readSpecState(spec.specDir)), 'working')
-      // Запись в файл спеки тоже канонизирует стадию.
+      // Запись в файл спеки тоже канонизирует стадию; ready требует готовности
+      // артефактов (FR-003) — задачи проходят проверку и покрывают все FR.
       await writeSpecState(spec.specDir, { stage: 'sliced' })
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
       assert.equal(await deriveStage(spec.specDir, await readSpecState(spec.specDir)), 'ready')
       assert.equal((await readSpecState(spec.specDir)).stage, 'ready', 'старое sliced не дожило до диска')
     })
@@ -337,7 +339,8 @@ export async function run({
       const spec = await createSpec(workspace, 'context/spec', 'Поздняя правка', '# {{TOPIC}}')
       await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
       await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — тест [Agent: reviewer]\n')
+      const startTasks = '- [x] **Slice 1: схема и тест [FR-001,FR-002,FR-003]**\n  - [x] T-001 — тест [Agent: reviewer]\n'
+      await writeFile(path.join(spec.specDir, 'tasks.md'), startTasks)
       await writeFile(path.join(spec.specDir, 'verification-report.md'), '# Verification Report\n')
       const hash = await artifactsHash(spec.specDir)
       const state = { spec: spec.dir, stage: 'review', approvalHash: hash }
@@ -354,11 +357,16 @@ export async function run({
       assert.equal(saved.stage, 'ready')
       assert.equal('approvalHash' in saved, false)
       assert.equal(typeof saved.reportStaleAt, 'string')
-      assert.equal(await deriveStage(spec.specDir, saved), 'ready')
-      // Новее отметки — отчёт снова рабочий.
+      // FR-009 в спеке не покрыт ни одним слайсом: готовность выводится из
+      // проверок (016, FR-003), поэтому пересчёт даёт draft, а не ready.
+      assert.equal(await deriveStage(spec.specDir, saved), 'draft')
+      // Новее отметки — отчёт снова рабочий; объём снова сходится.
       const fresh = { ...saved, reportStaleAt: new Date(Date.now() - 60_000).toISOString() }
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — тест [Agent: reviewer]\n')
+      await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
       assert.equal(await deriveStage(spec.specDir, fresh), 'review')
+      // Правка состава после закрытых задач: отчёт устарел — снова работы/ready.
+      await writeFile(path.join(spec.specDir, 'tasks.md'), startTasks.replace('  - [x] T-001 — тест [Agent: reviewer]\n', '  - [x] T-001 — тест [Agent: reviewer]\n  - [ ] T-002 — новый объём [Agent: coder]\n'))
+      assert.equal(await deriveStage(spec.specDir, fresh), 'ready')
     })
 
   await test('FR-007: сброс одобрения в сессии пишется в каталог спеки', async () => {

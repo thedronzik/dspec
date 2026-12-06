@@ -32,6 +32,19 @@ export const GOOD_SPEC = [
 ].join('\n')
 
 /**
+ * Спека с заданным числом FR (по одному AC в форме When …, then …) — для
+ * fixtures, где задачи покрывают ровно эти требования (FR-003, спека 016).
+ */
+export function specWithFrs(count) {
+  const lines = ['# Functional Specification: Тест', '']
+  for (let index = 1; index <= count; index += 1) {
+    const id = String(index).padStart(3, '0')
+    lines.push(`### FR-${id} — Требование ${id}`, `- [ ] AC-${id} — When шаг ${id}, then результат ${id}.`, '')
+  }
+  return lines.join('\n')
+}
+
+/**
  * Набор тестов: parseSlices, checkSpec, checkTasks, checkReport, checkReportCoverage, progress.
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */

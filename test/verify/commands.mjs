@@ -13,54 +13,78 @@ import { deriveStage, readSessionState } from '../../lib/state.js'
 import { artifactsHash } from '../../lib/approval.js'
 import { createCommandContext } from '../../lib/commands/context.js'
 import { acceptanceNote, gateChoice, gateQuestions, manualTestsPrompt } from '../../lib/repair.js'
+import { GOOD_SPEC } from './checks.mjs'
 
 /**
  * Набор тестов: apply с userQuestions: build на битой спеке, accept с NOT TESTED, settings show.
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */
 export async function run({ test }) {
-  await test('build на битой спеке: проблемы и предложение починки', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-build-'))
-    try {
-      const specDir = path.join(dir, 'context', 'spec', '001-demo')
-      await mkdir(specDir, { recursive: true })
-      await writeFile(path.join(specDir, 'functional-spec.md'), [
-        '# Спека',
-        '### FR-001 — Первое',
-        '- [ ] AC-001 — без формы критерия.',
-      ].join('\n'))
-      await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y [Agent: coder]\n')
-      await mkdir(path.join(dir, '.dspec'), { recursive: true })
-      await writeFile(path.join(dir, '.dspec', 'state.json'), JSON.stringify({ spec: '001-demo', stage: 'ready' }))
-
-      let handler
-      let delivered = ''
-      const ctx = {
-        get: (name) => (name === 'userQuestions'
-          ? { ask: async () => ({ answers: [{ id: 'repair', selected: ['исправить сейчас'] }] }) }
-          : undefined),
-        effect: () => () => {},
-        on: () => {},
-        inject: () => {},
-        systemPrompt: { section: () => {} },
-        commands: { register: (definition) => { handler = definition.handler } },
-      }
-      apply(ctx, {})
-
-      const out = await handler({
-        rawInput: 'build',
-        agent: {
-          session: { header: { cwd: dir } },
-          followup: async (message) => {
-            delivered = JSON.stringify(message)
-            return true
-          },
+  // Чистые артефакты: GOOD_SPEC (FR-001…003) и один слайс, покрывающий их.
+  const CLEAN_TASKS = '- [ ] **Slice 1: работа и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — тест [Agent: reviewer]\n'
+  // `/dspec build` в каталоге: результат команды (доставленный промпт — onDeliver).
+  const outOfBuild = async (dir, onDeliver = () => {}) => {
+    let handler
+    apply({
+      get: () => undefined,
+      effect: () => () => {},
+      on: () => {},
+      inject: () => {},
+      systemPrompt: { section: () => {} },
+      commands: { register: (definition) => { handler = definition.handler } },
+    }, {})
+    return handler({
+      rawInput: 'build',
+      agent: {
+        session: { header: { cwd: dir } },
+        followup: async (message) => {
+          onDeliver(message)
+          return true
         },
-      })
-      assert.equal(out.kind, 'success', out.text)
-      assert.match(out.text, /AC-001: нет формы When/)
-      assert.match(out.text, /снова \/dspec build/)
-      assert.match(delivered, /Починка артефактов/)
+      },
+    })
+  }
+  // Битая спека: все файлы есть, один AC без формы «When …, then …» — провал
+  // checkSpec. `stage` в state — подсказка: стадия пересчитывается по файлам.
+  // Возвращает каталог workspace и функцию записи state с нужной стадией.
+  const writeBrokenSpec = async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-build-'))
+    const specDir = path.join(dir, 'context', 'spec', '001-demo')
+    await mkdir(specDir, { recursive: true })
+    await writeFile(path.join(specDir, 'functional-spec.md'), GOOD_SPEC.replace('When открыт список, then строки видны.', 'без формы критерия.'))
+    await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
+    await writeFile(path.join(specDir, 'tasks.md'), CLEAN_TASKS)
+    await mkdir(path.join(dir, '.dspec'), { recursive: true })
+    const stateOf = (stage) => JSON.stringify({ spec: '001-demo', stage, approvedAt: '2026-12-05T09:00:00.000Z' })
+    await writeFile(path.join(dir, '.dspec', 'state.json'), stateOf('draft'))
+    return { dir, stateOf }
+  }
+
+
+  await test('build на draft: промпт работ не отправлен, стадия названа', async () => {
+    const { dir } = await writeBrokenSpec()
+    try {
+      const out = await outOfBuild(dir)
+      // AC-009: build на draft не начинает работы, даже если state — draft.
+      assert.equal(out.kind, 'error', out.text)
+      assert.match(out.text, /Текущая стадия: draft/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('build на битой спеке: работы не начинаются, проблемы названы', async () => {
+    const { dir, stateOf } = await writeBrokenSpec()
+    try {
+      // Одобренный объём (working) и битая спека: сброс устаревшего одобрения
+      // пересчитывает стадию в draft, работы не начинаются, стадия названа.
+      await writeFile(path.join(dir, '.dspec', 'state.json'), stateOf('working'))
+      let delivered = false
+      const out = await outOfBuild(dir, () => { delivered = true })
+      assert.equal(out.kind, 'error', out.text)
+      assert.match(out.text, /Текущая стадия: draft/)
+      assert.match(out.text, /артефакты неполные/)
+      assert.equal(delivered, false, 'промпт работ не отправлен')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -96,13 +120,18 @@ export async function run({ test }) {
       const specDir = path.join(dir, 'context', 'spec', '001-demo')
       await mkdir(specDir, { recursive: true })
       await writeFile(path.join(specDir, 'functional-spec.md'), [
-        '# Спека',
+        '# Functional Specification: Приёмка',
         '- **Status:** Draft',
         '### FR-001 — Первое',
         '- [ ] AC-001 — When a, then b.',
         '- [ ] AC-002 — When c, then d.',
+        '',
+        '## Change Log',
+        '',
+        '- 2026-12-06 — спека создана.',
       ].join('\n'))
-      await writeFile(path.join(specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — y [Agent: coder]\n')
+      await writeFile(path.join(specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — y [Agent: reviewer]\n')
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
       await writeFile(path.join(specDir, 'verification-report.md'), [
         '# Verification Report',
         '| FR | AC | Проверка | Доказательство | Статус |',
@@ -135,8 +164,9 @@ export async function run({ test }) {
       assert.match(spec, /Status:\**\s*Completed/)
       const report = await readFile(path.join(specDir, 'verification-report.md'), 'utf8')
       assert.match(report, /Принято с замечаниями.*AC-002/)
-      // AC-004, AC-005: правка после приёмки возвращает в ready, снимает
-      // Status: Completed и помечает отчёт устаревшим (отдельной стадии нет).
+      // AC-004, AC-005: правка после приёмки переводит спеку в draft (FR-003:
+      // пока идёт правка, стадии ready словом нет), снимает Status: Completed и
+      // помечает отчёт устаревшим. В draft `ready` — только пересчёт по файлам.
       const reopened = await handler({
         rawInput: 'поправить AC-001',
         agent: { session: { header: { cwd: dir } }, followup: async () => true },
@@ -144,10 +174,12 @@ export async function run({ test }) {
       assert.equal(reopened.kind, 'success', reopened.text)
       assert.match(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\**\s*Draft/)
       const state = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
-      assert.equal(state.stage, 'ready')
+      assert.equal(state.stage, 'draft')
       assert.equal('approvalHash' in state, false, 'одобрение сброшено')
       assert.equal(typeof state.reportStaleAt, 'string', 'старый отчёт помечен устаревшим')
       assert.equal(state.cr.length, 1)
+      // Артефакты снова чистые — пересчёт вернёт ready (правило FR-003).
+      assert.equal(await deriveStage(specDir, state), 'ready')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -261,18 +293,30 @@ export async function run({ test }) {
     }
   })
 
+  // Сообщение build доставляется JSON-строкой: проверяем по экранированному
+  // тексту. Стадия стоит ровно один раз — в первой строке `◆` вместе с темой,
+  // отдельного статуса и строки прогресса нет (FR-001, AC-001…003); цитата
+  // строится по стадии спеки, документный `Status` в неё не попадает.
+  const assertQuote = async (delivered) => {
+    assert.match(delivered, /◆ 001-demo · working · Экспорт/)
+    assert.equal((delivered.match(/> ◆ /g) ?? []).length, 1, 'строка со стадией одна')
+    assert.doesNotMatch(delivered, /\\n> \*\*(stage|status|progress)\*\*/)
+    const source = await readFile(new URL('../../lib/commands/spec.js', import.meta.url), 'utf8')
+    const quoteAt = source.indexOf('specQuote: formatSpecQuote({')
+    assert.ok(quoteAt > 0, 'нет цитаты в runStage')
+    const quote = source.slice(quoteAt, source.indexOf('})', quoteAt))
+    assert.match(quote, /stage: specStage,/)
+    assert.equal(/status:|scenario|specStatusAt/.test(quote), false, 'в цитату вернулся статус')
+  }
+
   await test('build после switch: продолжает с сохранённой стадии и доставляет промпт', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-build-switch-'))
     try {
       const specDir = path.join(dir, 'context', 'spec', '001-demo')
       await mkdir(specDir, { recursive: true })
-      await writeFile(path.join(specDir, 'functional-spec.md'), [
-        '# Спека',
-        '### FR-001 — Первое',
-        '- [ ] AC-001 — When a, then b.',
-      ].join('\n'))
+      await writeFile(path.join(specDir, 'functional-spec.md'), GOOD_SPEC)
       await writeFile(path.join(specDir, 'technical-considerations.md'), '# Tech\n')
-      await writeFile(path.join(specDir, 'tasks.md'), '- [ ] **Slice 1: работа [FR-001]**\n  - [ ] T-001 — работа [Agent: coder]\n')
+      await writeFile(path.join(specDir, 'tasks.md'), CLEAN_TASKS)
       // Рабочее состояние живёт в каталоге спеки; сессия — только указатель.
       // Старое approved читается как working: работа идёт, Г1 одобрен.
       await writeFile(path.join(specDir, 'state.json'), JSON.stringify({
@@ -288,15 +332,14 @@ export async function run({ test }) {
 
       let handler
       let delivered = ''
-      const ctx = {
+      apply({
         get: () => undefined,
         effect: () => () => {},
         on: () => {},
         inject: () => {},
         systemPrompt: { section: () => {} },
         commands: { register: (definition) => { handler = definition.handler } },
-      }
-      apply(ctx, {})
+      }, {})
       const out = await handler({
         rawInput: 'build',
         agent: {
@@ -308,21 +351,9 @@ export async function run({ test }) {
       assert.match(out.text, /Запущено \(001-demo\)/)
       assert.doesNotMatch(out.text, /одобрение сброшено/, 'сохранённое одобрение не теряется')
       assert.match(delivered, /Этап build/)
-      // FR-001, AC-003: в цитате — стадия, отдельного статуса нет; документный
-      // `Status: Draft` из шапки артефакта туда не попадает.
-      // Сообщение доставляется JSON-строкой: проверяем по экранированному тексту.
-      assert.match(delivered, /\\n> \*\*stage\*\* working/)
-      assert.doesNotMatch(delivered, /\\n> \*\*status\*\*/)
-      assert.match(delivered, /◆ 001-demo · working/)
-      // T-006: цитата строится по стадии спеки, без вызова статусов и без спека-статуса.
-      const source = await readFile(new URL('../../lib/commands/spec.js', import.meta.url), 'utf8')
-      const quoteAt = source.indexOf('specQuote: formatSpecQuote({')
-      assert.ok(quoteAt > 0, 'нет цитаты в runStage')
-      const quote = source.slice(quoteAt, source.indexOf('})', quoteAt))
-      assert.match(quote, /stage: specStage,/)
-      assert.equal(/status:/.test(quote), false, 'в цитату вернулась строка статуса')
-      assert.equal(/scenario/.test(quote), false, 'в цитату вернулся сценарный статус')
-      assert.equal(/specStatusAt/.test(quote), false, 'в строку статуса цитаты попал документный Status')
+      await assertQuote(delivered)
+      // FR-002: проблемы проверок видны в цитате строкой errors с причиной.
+      assert.match(delivered, /\\n> \*\*errors\*\* \d+ — /)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -332,40 +363,24 @@ export async function run({ test }) {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-new-name-'))
     try {
       let handler
-      const ctx = {
+      apply({
         get: () => undefined,
         effect: () => () => {},
         on: () => {},
         inject: () => {},
         systemPrompt: { section: () => {} },
         commands: { register: (definition) => { handler = definition.handler } },
-      }
-      apply(ctx, {})
+      }, {})
+      const nameIn = async (id, title) => JSON.parse(await readFile(path.join(dir, '.dspec', 'sessions', `${id}.json`), 'utf8')).session.name
       // Новая сессия без заголовка: имя должно появиться из темы.
-      const out = await handler({
-        rawInput: 'new Панель статуса',
-        agent: {
-          session: { header: { id: 'fresh', cwd: dir } },
-          followup: async () => true,
-        },
-      })
+      const out = await handler({ rawInput: 'new Панель статуса', agent: { session: { header: { id: 'fresh', cwd: dir } }, followup: async () => true } })
       assert.equal(out.kind, 'success', out.text)
-      const pointer = JSON.parse(await readFile(path.join(dir, '.dspec', 'sessions', 'fresh.json'), 'utf8'))
-      assert.equal(pointer.session.name, 'Панель статуса')
-      // Повторная команда без заголовка не затирает сохранённое имя сессии.
-      await handler({
-        rawInput: 'switch 001',
-        agent: { session: { header: { id: 'fresh', cwd: dir } }, followup: async () => true },
-      })
-      const afterSwitch = JSON.parse(await readFile(path.join(dir, '.dspec', 'sessions', 'fresh.json'), 'utf8'))
-      assert.equal(afterSwitch.session.name, 'Панель статуса')
-      // Повторный new без заголовка тоже не перезаписывает сохранённое имя.
-      await handler({
-        rawInput: 'new Другая тема',
-        agent: { session: { header: { id: 'fresh', cwd: dir } }, followup: async () => true },
-      })
-      const afterNew = JSON.parse(await readFile(path.join(dir, '.dspec', 'sessions', 'fresh.json'), 'utf8'))
-      assert.equal(afterNew.session.name, 'Панель статуса')
+      assert.equal(await nameIn('fresh'), 'Панель статуса')
+      // Повторная команда и повторный new без заголовка не затирают сохранённое имя.
+      await handler({ rawInput: 'switch 001', agent: { session: { header: { id: 'fresh', cwd: dir } }, followup: async () => true } })
+      assert.equal(await nameIn('fresh'), 'Панель статуса')
+      await handler({ rawInput: 'new Другая тема', agent: { session: { header: { id: 'fresh', cwd: dir } }, followup: async () => true } })
+      assert.equal(await nameIn('fresh'), 'Панель статуса')
       // AC-008: сессию находят по сохранённому имени.
       const commandContext = createCommandContext({ ctx: { get: () => undefined }, config: { ...DEFAULTS } })
       const resolved = await commandContext.resolveSession({
@@ -373,15 +388,8 @@ export async function run({ test }) {
       }, dir)
       assert.equal(resolved.id, 'fresh')
       // AC-009: заголовок сессии сильнее темы и не перезаписывается.
-      await handler({
-        rawInput: 'new Другая тема',
-        agent: {
-          session: { header: { id: 'named', cwd: dir, title: 'Мой заголовок' } },
-          followup: async () => true,
-        },
-      })
-      const named = JSON.parse(await readFile(path.join(dir, '.dspec', 'sessions', 'named.json'), 'utf8'))
-      assert.equal(named.session.name, 'Мой заголовок')
+      await handler({ rawInput: 'new Другая тема', agent: { session: { header: { id: 'named', cwd: dir, title: 'Мой заголовок' } }, followup: async () => true } })
+      assert.equal(await nameIn('named'), 'Мой заголовок')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

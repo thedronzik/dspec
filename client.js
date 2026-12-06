@@ -67,6 +67,13 @@ window.__ModuleLoader__.load({
       'tone.ok': 'всё в порядке',
       'tone.warn': 'есть предупреждения',
       'tone.error': 'нет данных',
+      // Режим обсуждения (FR-004): строка, состояния и подсказка для CLI/TUI.
+      'label.discuss': 'обсуждение',
+      'discuss.on': 'вкл',
+      'discuss.off': 'выкл',
+      'discuss.auto': 'авто',
+      'discuss.hint': 'в CLI — /dspec discuss',
+      'discuss.roles': 'роли',
     }
 
     const en = {
@@ -109,6 +116,12 @@ window.__ModuleLoader__.load({
       'tone.ok': 'all good',
       'tone.warn': 'has warnings',
       'tone.error': 'no data',
+      'label.discuss': 'discussion',
+      'discuss.on': 'on',
+      'discuss.off': 'off',
+      'discuss.auto': 'auto',
+      'discuss.hint': 'in CLI — /dspec discuss',
+      'discuss.roles': 'roles',
     }
 
     /** Запрос статуса: ошибка и отсутствие payload — не исключение для панели. */
@@ -121,6 +134,30 @@ window.__ModuleLoader__.load({
         throw new Error(typeof body?.error === 'string' ? body.error : 'status-unavailable')
       }
       return body.payload ?? null
+    }
+
+    /**
+     * Переключатель режима обсуждения (AC-016). POST повторяет `GET`: id сессии
+     * уходит на сервер, в панели его по-прежнему нет — поля `sessionId` в данных нет.
+     *
+     * @param {string} sessionId — id сессии DSH: адресат состояния.
+     * @param {boolean} on — включить или выключить режим.
+     * @returns {Promise<object>} новый снимок панели.
+     */
+    async function postOpinions(sessionId, on) {
+      const body = { opinions: on === true }
+      const response = await fetch(API_PATH, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const answer = await response.json()
+      if (answer === null || typeof answer !== 'object' || answer.ok !== true) {
+        throw new Error(typeof answer?.error === 'string' ? answer.error : 'opinions-unavailable')
+      }
+      return answer.payload ?? null
     }
 
     /**
@@ -190,8 +227,34 @@ window.__ModuleLoader__.load({
         sessionName: typeof source.sessionName === 'string' ? source.sessionName : '',
         lastCommand: typeof source.lastCommand === 'string' ? source.lastCommand : '',
         report: typeof source.report === 'string' ? source.report : '',
+        // Режим обсуждения: действующий режим спеки и роли списком id (FR-004).
+        opinions: source.opinions === 'on' || source.opinions === 'auto' ? source.opinions : 'off',
+        roles: Array.isArray(source.roles) ? source.roles.filter((role) => typeof role === 'string') : [],
         warnings: Array.isArray(source.warnings) ? source.warnings.filter((item) => typeof item === 'string') : [],
         specs,
+      }
+    }
+
+    /**
+     * Строка «обсуждение» попапа (AC-016): текущее состояние — вкл, выкл или
+     * авто — и подсказка, что в CLI/TUI то же самое делает `/dspec discuss`.
+     * Клик по переключателю включит режим или выключит его: без спеки — ничего.
+     */
+    function discussModel(data, t) {
+      const mode = data.opinions
+      const label = mode === 'on' ? t('discuss.on') : mode === 'auto' ? t('discuss.auto') : t('discuss.off')
+      const roles = mode === 'off' ? '' : data.roles.join(', ')
+      return {
+        key: 'discuss',
+        label: t('label.discuss'),
+        mode,
+        text: roles === '' ? label : `${label} · ${t('discuss.roles')}: ${roles}`,
+        title: t('discuss.hint'),
+        hint: t('discuss.hint'),
+        // Переключение: выключенный режим (в том числе авто) включает, включённый — выключает.
+        next: mode === 'off',
+        pressed: mode !== 'off',
+        disabled: data.spec === '',
       }
     }
 
@@ -273,6 +336,7 @@ window.__ModuleLoader__.load({
     function popoverModel(payload, t, stale = false, options) {
       const data = normalizePayload(payload)
       const hasSpec = data.spec !== ''
+      const discuss = discussModel(data, t)
       const gates = gateText(data.gates, t)
       const warnings = data.warnings.slice(0, 2)
       // Предупреждение про PROJECT.md не прячем за «ещё»: рядом с ним иконка.
@@ -332,6 +396,8 @@ window.__ModuleLoader__.load({
           value: data.sessionName === '' ? t('label.empty') : data.sessionName,
         },
         picker: { specs: data.specs, empty: data.specs.length === 0 },
+        // Переключатель «обсуждение»: текущее состояние снимка и подсказка про CLI.
+        discuss,
         actions: actions.map((action) => ({ ...action, primary: action.key === primary })),
       }
     }
@@ -678,7 +744,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Попап: шапка, строка сессии, сводка, предупреждения и кнопки. */
-    function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh }) {
+    function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh, toggleDiscuss }) {
       // Ряд кнопок заменяется списком спек или полем ввода темы.
       const [mode, setMode] = React.useState('actions')
       const [draft, setDraft] = React.useState('')
@@ -706,6 +772,21 @@ window.__ModuleLoader__.load({
             title: fullText,
           }))
         }
+        // Обсуждение — переключатель: текущее состояние и смена кликом (AC-016).
+        const discuss = model.discuss
+        facts.push(h('div', { key: 'discuss', style: styles.row },
+          h('span', { style: styles.key, title: discuss.title }, discuss.label),
+          h('span', { style: { ...styles.value, display: 'flex', alignItems: 'center', gap: '4px' } },
+            h('span', { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, discuss.text),
+            h('button', {
+              type: 'button',
+              style: discuss.pressed ? styles.buttonPrimary : styles.button,
+              disabled: discuss.disabled,
+              'aria-pressed': discuss.pressed,
+              title: discuss.hint,
+              'aria-label': discuss.hint,
+              onClick: () => toggleDiscuss(),
+            }, discuss.label))))
         sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
       }
       // Предупреждения — отдельный блок под разделителем, перед действиями.
@@ -859,6 +940,9 @@ window.__ModuleLoader__.load({
       const popoverRef = React.useRef(null)
       // Номер запущенного запроса и внеочередной перезапрос после действия.
       const requestSeq = React.useRef(0)
+      // Адресат переключателя обсуждения: id сессии берётся из props и из ref.
+      const sessionIdRef = React.useRef(sessionId)
+      sessionIdRef.current = sessionId
       const reloadRef = React.useRef(null)
       const [placement, setPlacement] = React.useState(null)
       const [width, setWidth] = React.useState(
@@ -1005,6 +1089,22 @@ window.__ModuleLoader__.load({
         }
         run(action.line)
       }
+      // Переключатель обсуждения пишет режим в состояние активной спеки и берёт
+      // новый снимок: панель показывает то, что сохранил host (AC-011, AC-016).
+      // Сбой записи не роняет панель: остаётся прежний снимок и подсказка про CLI.
+      const toggleDiscuss = async () => {
+        const next = model.discuss.next
+        try {
+          const payload = await postOpinions(sessionIdRef.current ?? '', next)
+          if (payload === null) return
+          requestSeq.current += 1
+          const seq = requestSeq.current
+          setView((current) => pickLatest(current, seq, { payload, stale: false, error: '' }))
+        } catch {
+          // CLI/TUI доступны всегда: та же функция — командой /dspec discuss.
+          run(`/dspec discuss${next ? '' : ' off'}`)
+        }
+      }
 
       return h('div', { ref: rootRef, style: styles.wrapper },
         h('div', { style: styles.bar },
@@ -1033,7 +1133,7 @@ window.__ModuleLoader__.load({
               title: model.header.hint,
             })),
           line === '' ? null : h('span', { style: styles.summary }, line))),
-        open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload }) : null)
+        open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload, toggleDiscuss }) : null)
     }
 
     return {
@@ -1081,6 +1181,7 @@ window.__ModuleLoader__.load({
         stageShape,
         dotHint,
         popoverModel,
+        discussModel,
         popoverPlacement,
         pickLatest,
         WIDTH_THRESHOLDS,

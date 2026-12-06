@@ -40,7 +40,7 @@ export async function run({
       assert.deepEqual(files, ['functional-spec.md'])
     })
 
-  await test('deriveStage: draft → ready по tasks.md', async () => {
+  await test('deriveStage: draft → ready по готовности артефактов', async () => {
       const workspace = path.join(tmp, 'ws2')
       await mkdir(workspace, { recursive: true })
       const spec = await createSpec(workspace, 'context/spec', 'Тест стадий', '# {{TOPIC}}')
@@ -48,8 +48,26 @@ export async function run({
       // Техрешение без задач стадию не поднимает: исход — draft.
       await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
       assert.equal(await deriveStage(spec.specDir, {}), 'draft')
-      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
+      // Непустого tasks.md мало (FR-003): нужны проходящие проверки спек и задач.
+      const specText = [
+        '# Functional Specification: Тест стадий',
+        '',
+        '- **Status:** Draft',
+        '',
+        '### FR-001 — Первое',
+        '- [ ] AC-001 — When a, then b.',
+      ].join('\n')
+      const tasksText = [
+        '- [ ] **Slice 1: работа и тест [FR-001]**',
+        '  - [ ] T-001 — сделать [Agent: coder]',
+        '  - [ ] T-002 — тест [Agent: reviewer]',
+      ].join('\n')
+      await writeFile(path.join(spec.specDir, 'functional-spec.md'), specText)
+      await writeFile(path.join(spec.specDir, 'tasks.md'), tasksText)
       assert.equal(await deriveStage(spec.specDir, {}), 'ready')
+      // Пустой и неполный tasks.md проверку не проходит — снова draft.
+      await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n')
+      assert.equal(await deriveStage(spec.specDir, {}), 'draft')
     })
 
   await test('deriveStage: одобрение (working) сильнее файлов', async () => {

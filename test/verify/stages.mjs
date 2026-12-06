@@ -9,6 +9,23 @@ import path from 'node:path'
 
 import { allTasksDone, createSpec, deriveStage, markSpecCompleted, STAGES, stageFromFiles } from '../../lib/state.js'
 import { nextStepFor, stageWithReport } from '../../lib/index.js'
+import { GOOD_SPEC, specWithFrs } from './checks.mjs'
+
+/** Покрытие FR в слайсе: `FR-001,FR-002,…`. */
+function frList(count) {
+  return Array.from({ length: count }, (_, index) => `FR-${String(index + 1).padStart(3, '0')}`).join(',')
+}
+
+/**
+ * Чистые артефакты: спека с тремя FR, техспека и слайс, покрывающий их (FR-003).
+ * Возвращает покрытие — его же используют задачи, которые переписывают слайс.
+ */
+async function writeCleanArtifacts(specDir) {
+  await writeFile(path.join(specDir, 'functional-spec.md'), specWithFrs(3))
+  await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech')
+  await writeFile(path.join(specDir, 'tasks.md'), `- [ ] **Slice 1: работа и тест [${frList(3)}]**\n  - [ ] T-001 — тест [Agent: reviewer]\n`)
+  return frList(3)
+}
 
 /**
  * Набор тестов: переходы стадий, quick-спека и приёмка артефактом.
@@ -18,48 +35,46 @@ export async function run({ test, tmp }) {
   await test('stageFromFiles: переходы draft → ready → working → review → done', () => {
     const tasks = '- [ ] **Slice 1: x [FR-001]**\n  - [ ] T-001 — y\n'
     const tasksDone = '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — y\n'
+    // Готовность артефактов (FR-003): проверки прошли, техспека есть, вопросов нет.
+    const readyFiles = { hasTasks: true, hasTech: true, tasksText: tasks, specOk: true, tasksOk: true }
     // Нет задач — draft; техрешение без задач стадию не поднимает.
     assert.equal(stageFromFiles({}), 'draft')
     assert.equal(stageFromFiles({ hasTech: true }), 'draft')
-    // Задачи есть, одобрения нет — ready (ждёт Г1): рабочие стадии не заданы.
-    assert.equal(stageFromFiles({ hasTasks: true, tasksText: tasks }), 'ready')
+    // Задачи есть и проверки прошли, одобрения нет — ready (ждёт Г1).
+    assert.equal(stageFromFiles(readyFiles), 'ready')
     for (const stage of ['draft', 'ready', 'sliced', 'reopened']) {
-      assert.equal(stageFromFiles({ state: { stage }, hasTasks: true, tasksText: tasks }), 'ready', stage)
+      assert.equal(stageFromFiles({ ...readyFiles, state: { stage } }), 'ready', stage)
     }
     // Одобрено, задачи открыты — working: approved/implemented читаются как working.
     for (const stage of ['working', 'approved', 'implemented']) {
-      assert.equal(stageFromFiles({ state: { stage }, hasTasks: true, tasksText: tasks }), 'working', stage)
+      assert.equal(stageFromFiles({ ...readyFiles, state: { stage } }), 'working', stage)
     }
     // Отчёт при незакрытых задачах работы не закрывает.
-    assert.equal(
-      stageFromFiles({ state: { stage: 'working' }, hasTasks: true, tasksText: tasks, hasReport: true }),
-      'working',
-    )
+    assert.equal(stageFromFiles({ ...readyFiles, state: { stage: 'working' }, hasReport: true }), 'working')
     // Задачи закрыты и отчёт свежий — review; отчёт устарел — работа идёт.
-    assert.equal(
-      stageFromFiles({ state: { stage: 'working' }, hasTasks: true, tasksText: tasksDone, hasReport: true }),
-      'review',
-    )
-    assert.equal(
-      stageFromFiles({ state: { stage: 'working' }, hasTasks: true, tasksText: tasksDone, hasReport: true, reportFresh: false }),
-      'working',
-    )
+    const doneFiles = { ...readyFiles, tasksText: tasksDone, hasReport: true }
+    assert.equal(stageFromFiles({ ...doneFiles, state: { stage: 'working' } }), 'review')
+    assert.equal(stageFromFiles({ ...doneFiles, state: { stage: 'working' }, reportFresh: false }), 'working')
     // Принято — done, что бы ни лежало на диске (старое completed читается как done).
     for (const stage of ['done', 'completed']) {
-      assert.equal(stageFromFiles({ state: { stage }, hasTasks: true, tasksText: tasks }), 'done', stage)
+      assert.equal(stageFromFiles({ ...readyFiles, state: { stage } }), 'done', stage)
     }
-    assert.equal(stageFromFiles({ state: {}, specStatus: 'Completed', hasTasks: true, tasksText: tasks }), 'done')
+    assert.equal(stageFromFiles({ ...readyFiles, specStatus: 'Completed' }), 'done')
     // review из состояния не понижается правкой файлов: решение человека сильнее.
-    assert.equal(stageFromFiles({ state: { stage: 'review' }, hasTasks: true, tasksText: tasks }), 'review')
+    assert.equal(stageFromFiles({ ...readyFiles, state: { stage: 'review' } }), 'review')
     // quick: файла задач нет — свежий отчёт с проверкой AC закрывает работы.
     assert.equal(stageFromFiles({ state: { stage: 'working' }, hasReport: true }), 'review')
     // Подготовка ещё не закончена: ни задач, ни отчёта — draft, а не ready.
     assert.equal(stageFromFiles({ state: { stage: 'draft' } }), 'draft')
-    // Файл задач есть, но пуст: работ в нём нет — draft.
-    assert.equal(stageFromFiles({ hasTasks: true, tasksText: '' }), 'draft')
+    // Непустой файл задач без прошедших проверок — тоже draft (FR-003).
+    assert.equal(stageFromFiles({ hasTasks: true, tasksText: tasks }), 'draft')
+    assert.equal(stageFromFiles({ ...readyFiles, specOk: false }), 'draft')
+    assert.equal(stageFromFiles({ ...readyFiles, tasksOk: false }), 'draft')
+    assert.equal(stageFromFiles({ ...readyFiles, hasTech: false }), 'draft')
+    assert.equal(stageFromFiles({ ...readyFiles, hasOpenQuestions: true }), 'draft')
     // Все стадии — из пяти: другого значения машина не отдаёт.
     for (const raw of ['planned', 'sliced', 'reopened', 'approved', 'implemented', 'verified', 'completed', 'x']) {
-      assert.ok(STAGES.includes(stageFromFiles({ state: { stage: raw }, hasTasks: true, tasksText: tasks })), raw)
+      assert.ok(STAGES.includes(stageFromFiles({ ...readyFiles, state: { stage: raw } })), raw)
     }
   })
 
@@ -81,14 +96,14 @@ export async function run({ test, tmp }) {
     const workspace = path.join(tmp, 'ws-stages-report-open')
     await mkdir(workspace, { recursive: true })
     const spec = await createSpec(workspace, 'context/spec', 'Отчёт и задачи', '# {{TOPIC}}')
-    await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
-    await writeFile(path.join(spec.specDir, 'tasks.md'), '- [ ] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n  - [ ] T-002 — осталось\n')
+    const covered = await writeCleanArtifacts(spec.specDir)
+    await writeFile(path.join(spec.specDir, 'tasks.md'), `- [ ] **Slice 1: работа и тест [${covered}]**\n  - [x] T-001 — сделано [Agent: coder]\n  - [ ] T-002 — осталось [Agent: reviewer]\n`)
     await writeFile(path.join(spec.specDir, 'verification-report.md'), '# report')
     // Отчёт есть, но задача открыта: панель не должна предлагать приёмку.
     assert.equal(await deriveStage(spec.specDir, {}), 'ready')
     assert.equal(await deriveStage(spec.specDir, { stage: 'working' }), 'working')
     assert.equal(stageWithReport('working', true, allTasksDone('- [x] T-001\n- [ ] T-002\n')), 'working')
-    await writeFile(path.join(spec.specDir, 'tasks.md'), '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n')
+    await writeFile(path.join(spec.specDir, 'tasks.md'), `- [x] **Slice 1: работа и тест [${covered}]**\n  - [x] T-001 — сделано [Agent: coder]\n  - [x] T-002 — тест [Agent: reviewer]\n`)
     assert.equal(await deriveStage(spec.specDir, {}), 'review')
     assert.equal(await deriveStage(spec.specDir, { stage: 'working' }), 'review')
     assert.equal(stageWithReport('working', true, allTasksDone('- [x] T-001\n')), 'review')
@@ -101,8 +116,8 @@ export async function run({ test, tmp }) {
     const workspace = path.join(tmp, 'ws-stages-deferred')
     await mkdir(workspace, { recursive: true })
     const spec = await createSpec(workspace, 'context/spec', 'Перенесено', '# {{TOPIC}}')
-    await writeFile(path.join(spec.specDir, 'technical-considerations.md'), '# tech')
-    const tasksText = '- [x] **Slice 1: x [FR-001]**\n  - [x] T-001 — сделано\n  - [-] T-002 — перенесено\n'
+    const covered = await writeCleanArtifacts(spec.specDir)
+    const tasksText = `- [x] **Slice 1: работа и тест [${covered}]**\n  - [x] T-001 — сделано [Agent: coder]\n  - [-] T-002 — тест [Agent: reviewer]\n`
     await writeFile(path.join(spec.specDir, 'tasks.md'), tasksText)
     assert.equal(allTasksDone(tasksText), true)
     await writeFile(path.join(spec.specDir, 'verification-report.md'), '# report')

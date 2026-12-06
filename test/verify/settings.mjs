@@ -5,14 +5,17 @@
 
 import assert from 'node:assert/strict'
 import { utimesSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { artifactsHash, parseSettingsArg, settingsText } from '../../lib/index.js'
+import { artifactsHash, DEFAULTS, parseSettingsArg, settingsText } from '../../lib/index.js'
+import { effectiveOpinions, pickRoles, ROLE_IDS } from '../../lib/opinions.js'
 import { projectFile, projectState } from '../../lib/project.js'
 import { repairChoice, repairPrompt, repairQuestions, repairText } from '../../lib/repair.js'
-import { applyAnswer, settingsTable, wizardKeyOptions, wizardValueOptions } from '../../lib/settings.js'
+import { applyAnswer, settingsTable, settingsValue, wizardKeyOptions, wizardValueOptions } from '../../lib/settings.js'
+import { settingsCommand } from '../../lib/commands/settings.js'
+import { createCommandContext } from '../../lib/commands/context.js'
 
 async function projectCase(prefix, body) {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
@@ -29,7 +32,7 @@ async function projectCase(prefix, body) {
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */
 export async function run({ test, tmp }) {
-  await test('settingsTable: 9 строк с вариантами и смыслом', () => {
+  await test('settingsTable: строки изменения — evidence, review, reviewMinSlices, batching, slicesPerRun, regressionSlice, projectMaxLines, projectMaxBytes, orchestrator.reasoningEffort, opinions, roles', () => {
     const table = settingsTable({
       evidence: 'required',
       review: 'advisory',
@@ -40,22 +43,41 @@ export async function run({ test, tmp }) {
       projectMaxLines: 60,
       projectMaxBytes: 6144,
       orchestrator: { reasoningEffort: 'high' },
+      opinions: 'on',
+      roles: 'analyst,qa',
     })
     const rows = table.split('\n').filter((line) => line.startsWith('| ') && !line.includes('---'))
-    assert.equal(rows.length, 10, 'заголовок и 9 настроек')
+    assert.equal(rows.length, 12, 'заголовок и 11 настроек')
     assert.ok(table.split('\n').length <= 30)
+    // Спека 017: ключи обсуждения видны в таблице с текущим значением.
+    assert.match(table, /\| opinions \| on \| off · on · auto \|/)
+    assert.match(table, /\| roles \| analyst,qa \| auto · /)
+    assert.equal(table.includes('undefined'), false, 'у мнений нет пустой строки: умолчания off и auto')
   })
 
   await test('мастер настроек: варианты ключа и значения, применение', () => {
     const config = { review: 'advisory', projectMaxLines: 60 }
     const keys = wizardKeyOptions(config)
-    assert.equal(keys.length, 10, '9 ключей и «ничего не менять»')
+    assert.equal(keys.length, 12, '11 ключей и «ничего не менять»')
     assert.ok(keys.some((option) => option.label === 'ничего не менять'))
     assert.ok(keys.find((option) => option.label === 'review').description.includes('advisory'))
+    // Ключи обсуждения (спека 017): умолчания off и auto названы в описании.
+    assert.ok(keys.find((option) => option.label === 'opinions').description.includes('off'))
+    assert.ok(keys.find((option) => option.label === 'roles').description.includes('auto'))
 
     const values = wizardValueOptions(config, 'review')
     assert.ok(values.some((option) => option.label === 'advisory (текущее)'))
     assert.ok(values.some((option) => option.label === 'blocking'))
+
+    // opinions: три режима, текущий помечен.
+    const modes = wizardValueOptions({ opinions: 'auto' }, 'opinions').map((option) => option.label)
+    assert.deepEqual(modes, ['off', 'on', 'auto (текущее)'])
+    // roles: auto и каждая роль словаря — набор собирается в поле ответа.
+    const roles = wizardValueOptions(config, 'roles').map((option) => option.label)
+    assert.equal(roles[0], 'auto (текущее)')
+    for (const id of ['analyst', 'techlead', 'tester', 'devops', 'designer', 'frontend', 'backend', 'data']) {
+      assert.ok(roles.includes(id), `в мастере нет роли ${id}`)
+    }
 
     const applied = applyAnswer(config, 'review', 'blocking')
     assert.equal(applied.key, 'review')
@@ -77,6 +99,97 @@ export async function run({ test, tmp }) {
     assert.ok(parseSettingsArg('review=bad').error !== undefined)
     assert.ok(parseSettingsArg('unknown=1').error !== undefined)
     assert.ok(parseSettingsArg('slicesPerRun=-1').error !== undefined)
+  })
+
+  // --- Спека 017: режим обсуждения и роли ---
+
+  await test('режим обсуждения: off|on|auto разбирается, другое значение отвергается', () => {
+    for (const mode of ['off', 'on', 'auto']) {
+      const parsed = parseSettingsArg(`opinions=${mode}`)
+      assert.equal(parsed.mode, 'set', `opinions=${mode}: ${parsed.error}`)
+      assert.deepEqual(parsed.patch, { opinions: mode })
+      assert.equal(parsed.value, mode)
+    }
+    // То же через settingsValue: конфиг отдаёт ровно то, что записано.
+    assert.equal(settingsValue({ opinions: 'auto' }, 'opinions'), 'auto')
+    const bad = parseSettingsArg('opinions=sometimes')
+    assert.ok(bad.error !== undefined, 'opinions=sometimes должен отвергаться')
+    assert.match(bad.error, /off, on, auto/)
+  })
+
+  await test('AC-005: roles=auto разбирается и отдаёт весь словарь ролей', () => {
+    const parsed = parseSettingsArg('roles=auto')
+    assert.equal(parsed.mode, 'set', parsed.error)
+    assert.deepEqual(parsed.patch, { roles: 'auto' })
+    // Умолчание и `auto` — одно и то же: выбор отдан модели.
+    assert.equal(settingsValue({}, 'roles'), 'auto')
+    assert.equal(settingsValue({ roles: 'auto' }, 'roles'), 'auto')
+    assert.deepEqual(pickRoles(parsed.patch.roles), ROLE_IDS)
+  })
+
+  await test('AC-006: roles=analyst,qa — список id разбирается и ограничивает роли', () => {
+    // Дословный образец из спеки: `qa` есть в словаре рядом с `tester`.
+    assert.equal(ROLE_IDS.includes('qa'), true, 'в словаре нет роли qa')
+    const parsed = parseSettingsArg('roles=analyst,qa')
+    assert.equal(parsed.mode, 'set', parsed.error)
+    assert.equal(parsed.patch.roles, 'analyst,qa')
+    assert.deepEqual(pickRoles(parsed.patch.roles), ['analyst', 'qa'])
+    // Пробелы и регистр не мешают, повторы схлопываются, порядок ввода сохраняется.
+    const spaced = parseSettingsArg('roles= Analyst , QA ')
+    assert.equal(spaced.error, undefined, spaced.error)
+    assert.equal(spaced.patch.roles, 'analyst,qa')
+    assert.equal(parseSettingsArg('roles=qa,analyst,qa').patch.roles, 'qa,analyst')
+    assert.equal(parseSettingsArg('roles=analyst,analyst').patch.roles, 'analyst')
+  })
+
+  await test('AC-007: roles=quux — ошибка со списком допустимых ролей, значение не применяется', () => {
+    const parsed = parseSettingsArg('roles=quux')
+    assert.ok(parsed.error !== undefined, 'quux должен отвергаться')
+    assert.equal(parsed.patch, undefined, 'неверное значение не должно попасть в патч')
+    assert.match(parsed.error, /quux/)
+    for (const id of ROLE_IDS) assert.ok(parsed.error.includes(id), `в ошибке нет роли ${id}`)
+    // Один неизвестный id в списке — тоже отказ, перечислены все допустимые.
+    const mixed = parseSettingsArg('roles=analyst,quux')
+    assert.ok(mixed.error !== undefined)
+    assert.match(mixed.error, /quux/)
+    for (const id of ROLE_IDS) assert.ok(mixed.error.includes(id), `в ошибке нет роли ${id}`)
+    // Ошибка видна и в подсказке мастеру: applyAnswer не пропускает quux.
+    assert.ok(applyAnswer({}, 'roles', 'quux').error !== undefined)
+  })
+
+  await test('AC-007: /dspec settings roles=quux отклоняет значение и перечисляет роли', async () => {
+    await projectCase('dspec-roles-', async (dir) => {
+      const commandContext = createCommandContext({ ctx: { get: () => undefined }, config: { ...DEFAULTS } })
+      const invocation = { agent: { session: { header: { id: 'sess', cwd: dir } } } }
+      const out = await settingsCommand(commandContext, invocation, { workspace: dir, rest: 'roles=quux' })
+      assert.equal(out.kind, 'error')
+      assert.match(out.text, /quux/, 'в отказе назван виновник')
+      for (const id of ROLE_IDS) assert.ok(out.text.includes(id), `в отказе нет роли ${id}`)
+      // Конфиг не создан: значение не применилось.
+      const configFile = path.join(dir, '.dspec', 'config.json')
+      const exists = await readFile(configFile, 'utf8').then(() => true, () => false)
+      assert.equal(exists, false, 'неверное значение не должно писать конфиг')
+      // Контроль: верный список применяется и виден в таблице.
+      const ok = await settingsCommand(commandContext, invocation, { workspace: dir, rest: 'roles=analyst,qa' })
+      assert.equal(ok.kind, 'success', ok.text)
+      assert.match(ok.text, /\| roles \| analyst,qa \|/)
+      const saved = JSON.parse(await readFile(configFile, 'utf8'))
+      assert.equal(saved.roles, 'analyst,qa')
+    })
+  })
+
+  await test('действующий режим: settingsValue + effectiveOpinions учитывают настройку', () => {
+    // AC-001/AC-002: настройка opinions задаёт умолчание, состояние спеки сильнее.
+    assert.equal(effectiveOpinions({}, { opinions: settingsValue({ opinions: 'on' }, 'opinions') }), 'on')
+    assert.equal(effectiveOpinions({}, { opinions: settingsValue({ opinions: 'auto' }, 'opinions') }), 'auto')
+    // Без настройки — off (умолчание settingsValue).
+    assert.equal(effectiveOpinions({}, { opinions: settingsValue({}, 'opinions') }), 'off')
+    // /dspec discuss (state.opinions) перебивает настройку.
+    assert.equal(effectiveOpinions({ opinions: false }, { opinions: settingsValue({ opinions: 'on' }, 'opinions') }), 'off')
+    assert.equal(effectiveOpinions({ opinions: true }, { opinions: settingsValue({ opinions: 'auto' }, 'opinions') }), 'on')
+    // Значение из settingsValue сохраняется строкой — валидный режим, а не мусор.
+    const parsed = parseSettingsArg('opinions=auto')
+    assert.equal(effectiveOpinions({}, { opinions: parsed.patch.opinions }), 'auto')
   })
 
   await test('M4: settingsText печатает таблицу настроек', () => {
