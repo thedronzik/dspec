@@ -33,10 +33,12 @@ export async function run({ test }) {
       'buildStageMessage',
       'completedMismatchWarning',
       'deliver',
+      'draftReasonsFromFiles',
       'estimateRun',
       'inject',
       'invalidateStaleApproval',
       'missingAcceptArtifacts',
+      'missingPlanArtifacts',
       'name',
       'nextCrId',
       'nextStepFor',
@@ -93,11 +95,13 @@ export async function run({ test }) {
     const client = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
     assert.ok(client.length > 10_000, 'client.js не пуст и не урезан')
     // AC-003: пин по sha256; обновлён осознанно в спеке 015 (пять стадий,
-    // без слоя статуса: ни `status`, ни `scenario` в снимке клиента) и в спеке 017
+    // без слоя статуса: ни `status`, ни `scenario` в снимке клиента), в спеке 017
     // (переключатель «обсуждение» в попапе, AC-016; слайс 5 — тело POST с
-    // `sessionId` и подсказка в панели вместо сообщения в чат, FR-005/FR-006).
+    // `sessionId` и подсказка в панели вместо сообщения в чат, FR-005/FR-006) и в
+    // спеке 018 (раздел настроек в попапе: переключатель, поле с шагом, «сброс»
+    // и «как общее», FR-001/FR-002/FR-004 — значения берутся из поля `settings`).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, '8ba2ab8bec86936f838b470f5b724be0f0629223581d1c7f3ac048687dc58b0c', 'client.js изменён вне приёмки спеки')
+    assert.equal(digest, 'dc5a4c2a6c9295203a60c8bf039cd5984fab3519031476f21b1fff5422d036bc', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')

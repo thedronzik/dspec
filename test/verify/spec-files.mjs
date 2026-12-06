@@ -9,6 +9,8 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { allTasksDone, createSpec, deriveStage, listSpecs, markSpecCompleted, stateForSpec } from '../../lib/state.js'
+import { checkReportCoverage, checkSpec, checkTasks } from '../../lib/checks.js'
+import { GOOD_SPEC, GOOD_TASKS } from './checks.mjs'
 import { completedMismatchWarning, missingAcceptArtifacts, stageWithReport } from '../../lib/index.js'
 
 /**
@@ -131,4 +133,129 @@ export async function run({
         await rm(dir, { recursive: true, force: true })
       }
     })
+
+  // Спека 020: в REFERENCE_SPEC ниже ссылки на чужую спеку (код, таблица,
+  // Change Log) — упоминания; сверка отчёта по заявкам — в конце набора.
+  const REFERENCE_SPEC = [
+    '# Functional Specification: Экспорт',
+    '',
+    '`FR-060` — инлайн-код, FR-080 и AC-080 — Change Log, FR-090 — таблица.',
+    '',
+    '### FR-001 — Миграция',
+    '- [ ] AC-001 — When запущена миграция, then таблица создана.',
+    '',
+    '| Спека | FR | AC |',
+    '|-------|----|----|',
+    '| 016 | FR-090 | `AC-090` |',
+    '',
+    '## Change Log',
+    '- 2026-12-06 — упомянут FR-080 и AC-080.',
+  ].join('\n')
+
+  await test('checkTasks: упоминания не требуют слайса, определение требует (AC-001…AC-004)', () => {
+    const tasks = (refs) => `- [ ] **Slice 1: база [${refs}]**\n`
+      + '  - [ ] T-001 — a [Agent: coder]\n  - [ ] T-002 — тест [Agent: reviewer]'
+    // AC-001/AC-004: таблица и Change Log покрытия не требуют.
+    assert.deepEqual(checkTasks(tasks('FR-001'), REFERENCE_SPEC), { ok: true, problems: [] })
+    // AC-003: номер в код-блоке — тоже упоминание.
+    const fenced = [REFERENCE_SPEC, '', '```md', '### FR-092 — пример в код-блоке', '```'].join('\n')
+    assert.deepEqual(checkTasks(tasks('FR-001'), fenced), { ok: true, problems: [] })
+    // AC-002: заголовок и строка, начинающаяся с номера, — определение.
+    const spec = `${REFERENCE_SPEC}\n\n### FR-093 — Заголовком\n\nFR-091 — Строкой.`
+    const problems = checkTasks(tasks('FR-001'), spec).problems
+    assert.deepEqual(problems.sort(), ['FR-091 не покрыт ни одним слайсом', 'FR-093 не покрыт ни одним слайсом'])
+    assert.deepEqual(checkTasks(tasks('FR-001,FR-091,FR-093'), spec), { ok: true, problems: [] })
+  })
+
+  await test('checkSpec: упоминания в таблице, Change Log и коде проблем не дают', () => {
+    assert.deepEqual(checkSpec(REFERENCE_SPEC), { ok: true, problems: [] })
+    // Определённое строкой требование по-прежнему требует критериев.
+    const problems = checkSpec(`${REFERENCE_SPEC}\n\nFR-091 — Требование строкой.`).problems
+    assert.ok(problems.includes('FR-091: нет ни одного критерия AC'), problems.join('; '))
+  })
+
+  await test('AC-008/AC-009: три проверки согласны по определению и упоминанию', () => {
+    // AC-008: одна и та же строка — один вердикт всех трёх проверок.
+    const tasks = (ref) => `- [ ] **Slice 1: база [FR-001${ref ? ', FR-091' : ''}]**\n`
+      + '  - [ ] T-001 — a [Agent: coder]\n  - [ ] T-002 — тест [Agent: reviewer]'
+    for (const [line, defined] of [
+      ['### FR-091 — Определение заголовком', true],
+      ['FR-091 — Определение строкой', true],
+      ['Текст с FR-091 в середине — упоминание', false],
+      ['`FR-091` в инлайн-коде — упоминание', false],
+    ]) {
+      const spec = ['### FR-001 — База', '- [ ] AC-001 — When a, then b.', '', line].join('\n')
+      const problems = checkTasks(tasks(false), spec).problems
+      assert.equal(problems.includes('FR-091 не покрыт ни одним слайсом'), defined, `${line}: ${problems.join('; ')}`)
+      // То же определение требует критериев и в checkSpec; упоминание — нет.
+      assert.equal(checkSpec(spec).problems.includes('FR-091: нет ни одного критерия AC'), defined, line)
+      // Слайс на определённое требование закрывает покрытие; заявки в коде нет.
+      assert.equal(checkTasks(tasks(true), spec).ok, true, line)
+      assert.equal(checkReportCoverage(`См. ${line}`, spec).ok, true, line)
+    }
+    // AC-009: штатная спека — прежние вердикты трёх проверок.
+    assert.deepEqual(checkSpec(GOOD_SPEC), { ok: true, problems: [] })
+    assert.deepEqual(checkTasks(GOOD_TASKS, GOOD_SPEC), { ok: true, problems: [] })
+    const report = '| FR | AC | Доказательство | Статус |\n|---|---|---|---|\n'
+      + '| FR-001 | AC-001 | вывод | PASS |\n| FR-002 | AC-002 | вывод | PASS |\n| FR-003 | AC-003 | вывод | PASS |'
+    assert.deepEqual(checkReportCoverage(report, GOOD_SPEC), { ok: true, problems: [] })
+  })
+
+  // Спека 020, FR-002/FR-003: сверка отчёта по заявкам, а не по любому номеру.
+  const COVERAGE_SPEC = [
+    '# Functional Specification: Экспорт',
+    '',
+    '### FR-001 — Миграция',
+    '- [ ] AC-001 — When запущена миграция, then таблица создана.',
+    '',
+    'Ссылка на `AC-090` другой спеки в инлайн-коде — не определение.',
+  ].join('\n')
+  const COVERAGE_TASKS = [
+    '- [ ] **Slice 1: миграция [FR-001]**',
+    '  - [ ] T-001 — миграция таблицы [Agent: coder]',
+    '  - [ ] T-002 — тест миграции [Agent: reviewer]',
+  ].join('\n')
+
+  await test('checkReportCoverage: номер AC в инлайн-коде и код-блоке — не заявка (AC-005)', async () => {
+    const { checkReportCoverage } = await import('../../lib/checks.js')
+    const report = [
+      '| AC | Доказательство | Статус |',
+      '|----|----------------|--------|',
+      '| AC-001 | вывод | PASS |',
+      '',
+      'Ссылка на `AC-090` другой спеки и',
+      '```',
+      'AC-091 — пример в код-блоке',
+      '```',
+    ].join('\n')
+    assert.deepEqual(checkReportCoverage(report, COVERAGE_SPEC), { ok: true, problems: [] })
+  })
+
+  await test('checkReportCoverage: заявка обычным текстом без определения — проблема (AC-006, AC-007)', async () => {
+    const { checkReportCoverage } = await import('../../lib/checks.js')
+    // AC-006: обычный текст отчёта заявляет AC-042, в спеке его нет.
+    const report = '| AC | Доказательство | Статус |\n|---|---|---|\n| AC-001 | вывод | PASS |\n\nПроверен AC-042 — опечатка.'
+    const problems = checkReportCoverage(report, COVERAGE_SPEC).problems
+    assert.deepEqual(problems, ['AC-042: в отчёте есть, в спеке нет'])
+    // AC-007: AC-090 в спеке только инлайн-кодом — заявка текстом остаётся проблемой.
+    assert.deepEqual(checkReportCoverage('Проверен AC-090 по спеке 016.', COVERAGE_SPEC).problems, [
+      'AC-090: в отчёте есть, в спеке нет',
+    ])
+  })
+
+  await test('AC-008: checkSpec, checkTasks и checkReportCoverage — один вердикт по строке', async () => {
+    const { checkReportCoverage, checkSpec, checkTasks } = await import('../../lib/checks.js')
+    for (const [line, defined] of [
+      ['AC-092 — без формы.', true],
+      ['`AC-092` — упоминание в инлайн-коде.', false],
+    ]) {
+      const spec = `${COVERAGE_SPEC}\n${line}`
+      // Определение требует формы When/then, упоминание — нет.
+      assert.equal(checkSpec(spec).problems.includes('AC-092: нет формы When …, then …'), defined, line)
+      // Заявка обычным текстом сверяется с определением, в коде — не заявка.
+      assert.equal(checkReportCoverage(line, COVERAGE_SPEC).ok, line.includes('`'), line)
+      // Задачи покрытие FR не трогает: определений FR в строке нет.
+      assert.deepEqual(checkTasks(COVERAGE_TASKS, spec), { ok: true, problems: [] }, line)
+    }
+  })
 }

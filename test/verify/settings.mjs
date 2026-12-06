@@ -14,6 +14,8 @@ import { effectiveOpinions, pickRoles, ROLE_IDS } from '../../lib/opinions.js'
 import { projectFile, projectState } from '../../lib/project.js'
 import { repairChoice, repairPrompt, repairQuestions, repairText } from '../../lib/repair.js'
 import { applyAnswer, settingsTable, settingsValue, wizardKeyOptions, wizardValueOptions } from '../../lib/settings.js'
+import { readEffectiveSettings } from '../../lib/settings-scope.js'
+import { readSpecState, writeSpecState } from '../../lib/state.js'
 import { settingsCommand } from '../../lib/commands/settings.js'
 import { createCommandContext } from '../../lib/commands/context.js'
 
@@ -28,12 +30,45 @@ async function projectCase(prefix, body) {
 }
 
 /**
+ * Рабочий каталог со спекой и указателем сессии: настройки спеки пишутся в её
+ * `state.json`, поэтому нужна настоящая спека с `stage` и одобрением.
+ */
+async function specCase(prefix, body) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
+  try {
+    const specDir = path.join(dir, 'context', 'spec', '018-demo')
+    await mkdir(path.join(dir, '.dspec', 'sessions'), { recursive: true })
+    await mkdir(specDir, { recursive: true })
+    await writeFile(path.join(specDir, 'functional-spec.md'), '# Спека\n- **Topic:** Демо\n', 'utf8')
+    await writeSpecState(specDir, { stage: 'working', approvedAt: '2026-12-06T09:00:00.000Z' })
+    await writeFile(path.join(dir, '.dspec', 'sessions', 'sess.json'),
+      JSON.stringify({ spec: '018-demo', session: { id: 'sess', name: 'сессия' } }), 'utf8')
+    await body(dir, specDir)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+/** Файл есть и его содержимое: для проверки «конфиг не создан/не изменён». */
+async function readOrNothing(file) {
+  return readFile(file, 'utf8').then((text) => text, () => '')
+}
+
+/** Контекст команды и вызов /dspec settings с аргументом. */
+function settingsRunner(dir, config = DEFAULTS) {
+  const commandContext = createCommandContext({ ctx: { get: () => undefined }, config: { ...config } })
+  const invocation = { agent: { session: { header: { id: 'sess', cwd: dir } } } }
+  return (rest) => settingsCommand(commandContext, invocation, { workspace: dir, rest })
+}
+
+/**
  * Набор тестов: settingsTable, wizardKeyOptions, applyAnswer, repair* и свежесть PROJECT.md.
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */
 export async function run({ test, tmp }) {
   await test('settingsTable: строки изменения — evidence, review, reviewMinSlices, batching, slicesPerRun, regressionSlice, projectMaxLines, projectMaxBytes, orchestrator.reasoningEffort, opinions, roles', () => {
-    const table = settingsTable({
+    // Прежний вид: конфиг как есть, четыре колонки без области (спека 018).
+    const config = {
       evidence: 'required',
       review: 'advisory',
       reviewMinSlices: 5,
@@ -45,7 +80,8 @@ export async function run({ test, tmp }) {
       orchestrator: { reasoningEffort: 'high' },
       opinions: 'on',
       roles: 'analyst,qa',
-    })
+    }
+    const table = settingsTable(config)
     const rows = table.split('\n').filter((line) => line.startsWith('| ') && !line.includes('---'))
     assert.equal(rows.length, 12, 'заголовок и 11 настроек')
     assert.ok(table.split('\n').length <= 30)
@@ -172,7 +208,8 @@ export async function run({ test, tmp }) {
       // Контроль: верный список применяется и виден в таблице.
       const ok = await settingsCommand(commandContext, invocation, { workspace: dir, rest: 'roles=analyst,qa' })
       assert.equal(ok.kind, 'success', ok.text)
-      assert.match(ok.text, /\| roles \| analyst,qa \|/)
+      // Спека 018: область значения видна третьей ячейкой строки.
+      assert.match(ok.text, /\| roles \| analyst,qa \|[^|\n]*\|[^|\n]*\| common \|/)
       const saved = JSON.parse(await readFile(configFile, 'utf8'))
       assert.equal(saved.roles, 'analyst,qa')
     })
@@ -262,6 +299,100 @@ export async function run({ test, tmp }) {
       await writeFile(path.join(dir, 'context', 'spec', 'PROJECT.md'), '# Проект\n- **Стек:** Node\n')
       const after = await artifactsHash(specDir)
       assert.equal(before, after)
+    })
+  })
+
+  // --- Спека 018: настройки в попапе и общие значения по умолчанию ---
+
+  await test('018/T-003: spec <k>=<v> пишет state.json спеки, конфиг цел, стадия и одобрение не теряются', async () => {
+    await specCase('dspec-spec-settings-', async (dir, specDir) => {
+      const stateFile = path.join(specDir, 'state.json')
+      const configFile = path.join(dir, '.dspec', 'config.json')
+      const run = settingsRunner(dir)
+      const saved = await readOrNothing(stateFile)
+
+      const out = await run('spec review=blocking')
+      assert.equal(out.kind, 'success', out.text)
+      // AC-002: таблица команды сразу показывает новое значение и его область.
+      assert.match(out.text, /\| review \| blocking \|[^|\n]*\|[^|\n]*\| spec \|/)
+
+      const state = JSON.parse(await readFile(stateFile, 'utf8'))
+      assert.equal(state.settings.review, 'blocking')
+      // FR-002/AC-003: общий конфиг не тронут — его вовсе не создали.
+      assert.equal(await readOrNothing(configFile), '', 'значение спеки не пишет общий конфиг')
+      // Стадия и одобрение пережили запись настройки.
+      assert.equal(state.stage, 'working')
+      assert.equal(state.approvedAt, '2026-12-06T09:00:00.000Z')
+      assert.notEqual(await readOrNothing(stateFile), saved)
+
+      // Прежние формы команды пишут в `.dspec/config.json`, а не в спеку.
+      const common = await run('review=advisory')
+      assert.equal(common.kind, 'success', common.text)
+      const config = JSON.parse(await readFile(configFile, 'utf8'))
+      assert.equal(config.review, 'advisory')
+      // Своё значение спеки сильнее общего: спека его не потеряла (AC-005).
+      assert.equal(JSON.parse(await readFile(stateFile, 'utf8')).settings.review, 'blocking')
+      assert.match(common.text, /\| review \| blocking \|[^|\n]*\|[^|\n]*\| spec \|/)
+    })
+  })
+
+  await test('018/T-003: parseSettingsArg — форма spec отдаёт область, прежние не меняются', () => {
+    const spec = parseSettingsArg('spec review=blocking')
+    assert.equal(spec.mode, 'set')
+    assert.equal(spec.scope, 'spec')
+    assert.equal(spec.key, 'review')
+    assert.deepEqual(spec.patch, { review: 'blocking' })
+    // Прежние формы: `key=value` — общее, пустой аргумент и show — таблица.
+    assert.equal(parseSettingsArg('review=blocking').scope, 'common')
+    assert.equal(parseSettingsArg('default review=blocking').scope, 'common')
+    assert.equal(parseSettingsArg('').mode, 'show')
+    assert.equal(parseSettingsArg('show').mode, 'show')
+    assert.equal(parseSettingsArg('edit').mode, 'edit')
+    // `spec` с недопустимым значением отвергается тем же парсером (AC-007).
+    const bad = parseSettingsArg('spec review=bad')
+    assert.match(bad.error, /off, advisory, blocking/)
+    assert.equal(bad.patch, undefined)
+  })
+
+  await test('018/T-006: «как общее» пишет config.json, reset возвращает умолчание, дурное значение отвергают оба', async () => {
+    await specCase('dspec-common-settings-', async (dir, specDir) => {
+      const configFile = path.join(dir, '.dspec', 'config.json')
+      const stateFile = path.join(specDir, 'state.json')
+      const run = settingsRunner(dir)
+
+      // AC-004: сохранение как общее пишет `.dspec/config.json`.
+      const common = await run('default batching=all')
+      assert.equal(common.kind, 'success', common.text)
+      assert.equal(JSON.parse(await readFile(configFile, 'utf8')).batching, 'all')
+      assert.match(common.text, /\| batching \| all \|[^|\n]*\|[^|\n]*\| common \|/)
+
+      // AC-005: своё значение спеки сильнее общего — после смены общего оно прежнее.
+      await run('spec batching=slice')
+      await run('default batching=all')
+      const scoped = await run('show')
+      assert.match(scoped.text, /\| batching \| slice \|[^|\n]*\|[^|\n]*\| spec \|/)
+
+      // AC-008: сброс удаляет собственное значение — действует общее.
+      const reset = await run('spec reset batching')
+      assert.equal(reset.kind, 'success', reset.text)
+      assert.match(reset.text, /\| batching \| all \|[^|\n]*\|[^|\n]*\| common \|/)
+      const state = JSON.parse(await readFile(stateFile, 'utf8'))
+      assert.equal(state.settings === undefined || state.settings.batching === undefined, true, 'своё значение не снято')
+      assert.equal(state.stage, 'working', 'сброс не теряет стадию')
+      assert.equal(state.approvedAt, '2026-12-06T09:00:00.000Z', 'сброс не теряет одобрение')
+
+      // AC-007: недопустимое значение отвергает и команда, и парсер попапа.
+      const rejected = await run('spec review=bad')
+      assert.equal(rejected.kind, 'error')
+      assert.match(rejected.text, /off, advisory, blocking/)
+      assert.match(parseSettingsArg('spec review=bad').error, /off, advisory, blocking/)
+      // В state.json значение не попало.
+      assert.equal(JSON.parse(await readFile(stateFile, 'utf8')).settings?.review, undefined)
+
+      // Без активной спеки сбрасывать нечего: отказ, файлы не меняются.
+      const idle = createCommandContext({ ctx: { get: () => undefined }, config: { ...DEFAULTS } })
+      const ghost = await settingsCommand(idle, { agent: { session: { header: { id: 'ghost', cwd: dir } } } }, { workspace: dir, rest: 'spec reset batching' })
+      assert.equal(ghost.kind, 'error')
     })
   })
 }

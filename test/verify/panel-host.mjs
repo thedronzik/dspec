@@ -125,8 +125,9 @@ export async function run({ test }) {
     assert.equal(payload.gates.gate1At, '2026-12-06')
     assert.equal(payload.gates.gate2, 'pending')
 
-    // AC-002: стадия из state.json этой спеки задаёт и снимок, и список, и статус.
-    // review требует закрытых задач, поэтому задача отмечается выполненной.
+    // AC-002: state.json этой спеки задаёт и снимок, и список, и статус.
+    // review: закрытые задачи + полный план (техспека и задачи) — AC-009, спека 021.
+    await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n', 'utf8')
     await writeFile(path.join(specDir, 'tasks.md'), '- [x] **Slice 1: работа [FR-001]**\n  - [x] T-001 — работа\n', 'utf8')
     await writeFile(path.join(specDir, 'verification-report.md'), '# Отчёт проверки\n\n| FR | AC | Проверка | Доказательство | Статус |\n|---|---|---|---|---|\n| FR-001 | AC-001 | тест | `node test` → OK | PASS |\n', 'utf8')
     // Стадия — рабочее поле каталога спеки, а не указателя сессии.
@@ -333,10 +334,11 @@ export async function run({ test }) {
       await writeSpecState(path.join(workspace, 'context', 'spec', '001-draft'), { stage: 'working', approvedAt: '2026-12-06T09:00:00.000Z' })
       await writeSpecState(path.join(workspace, 'context', 'spec', '002-done'), { stage: 'done', acceptedAt: '2026-12-05T09:00:00.000Z' })
       await writeSpecState(path.join(workspace, 'context', 'spec', '003-current'), { stage: 'working', approvedAt: '2026-12-06T10:00:00.000Z' })
-      // review требует закрытых задач и свежего отчёта: 003 доведена до него.
+      // review требует закрытых задач, свежего отчёта и полного плана:
+      // без техспеки `review` не бывает (AC-009, спека 021).
+      await writeFile(path.join(workspace, 'context', 'spec', '003-current', 'technical-considerations.md'), '# tech\n', 'utf8')
       await writeFile(path.join(workspace, 'context', 'spec', '003-current', 'tasks.md'), '- [x] **Slice 1: т [FR-001]**\n  - [x] T-001 — т\n', 'utf8')
       await writeFile(path.join(workspace, 'context', 'spec', '003-current', 'verification-report.md'), '# Отчёт\n\n| FR | AC | Проверка | Доказательство | Статус |\n|---|---|---|---|---|\n| FR-001 | AC-001 | тест | `node test` → OK | PASS |\n', 'utf8')
-
       const payload = (await hostOf(workspace).request()).payload
       // Незавершённые по убыванию, затем последняя завершённая.
       assert.deepEqual(payload.specs.map((spec) => spec.id), ['003', '001', '002'])

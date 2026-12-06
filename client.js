@@ -74,6 +74,20 @@ window.__ModuleLoader__.load({
       'discuss.auto': 'авто',
       'discuss.hint': 'в CLI — /dspec discuss',
       'discuss.roles': 'роли',
+      // Настройки в попапе (спека 018, FR-001): действующее значение и область.
+      'label.settings': 'Настройки',
+      'settings.empty': 'нет данных',
+      'settings.spec': 'спека',
+      'settings.common': 'общее',
+      'settings.default': 'умолчание',
+      'settings.toggle': 'переключить',
+      'settings.reset': 'сброс',
+      'settings.resetTitle': 'убрать значение спеки: действует общее или умолчание',
+      'settings.saveCommon': 'как общее',
+      'settings.saveCommonTitle': 'сохранить значение в .dspec/config.json',
+      'settings.apply': 'ок',
+      'settings.applyTitle': 'записать значение в активную спеку',
+      'settings.hint': 'в CLI — /dspec settings',
     }
 
     const en = {
@@ -122,6 +136,19 @@ window.__ModuleLoader__.load({
       'discuss.auto': 'auto',
       'discuss.hint': 'in CLI — /dspec discuss',
       'discuss.roles': 'roles',
+      'label.settings': 'Settings',
+      'settings.empty': 'no data',
+      'settings.spec': 'spec',
+      'settings.common': 'common',
+      'settings.default': 'default',
+      'settings.toggle': 'toggle',
+      'settings.reset': 'reset',
+      'settings.resetTitle': 'drop the spec value: the common one or the default applies',
+      'settings.saveCommon': 'as common',
+      'settings.saveCommonTitle': 'save the value to .dspec/config.json',
+      'settings.apply': 'ok',
+      'settings.applyTitle': 'write the value to the active spec',
+      'settings.hint': 'in CLI — /dspec settings',
     }
 
     /** Запрос статуса: ошибка и отсутствие payload — не исключение для панели. */
@@ -205,6 +232,13 @@ window.__ModuleLoader__.load({
       return String(value)
     }
 
+    /** Элемент управления ключа: переключатель, поле с шагом или поле списка. */
+    function pickControl(item) {
+      if (item.control === 'number' || item.control === 'text') return item.control
+      // Незнакомый тип: перечислимый ключ (есть варианты) — переключатель.
+      return Array.isArray(item.allowed) && item.allowed.length > 0 ? 'toggle' : 'number'
+    }
+
     /** Снимок всегда полный: панель не падает на пропавшем поле. */
     function normalizePayload(raw) {
       const source = raw !== null && typeof raw === 'object' ? raw : {}
@@ -247,6 +281,24 @@ window.__ModuleLoader__.load({
         // Режим обсуждения: действующий режим спеки и роли списком id (FR-004).
         opinions: source.opinions === 'on' || source.opinions === 'auto' ? source.opinions : 'off',
         roles: Array.isArray(source.roles) ? source.roles.filter((role) => typeof role === 'string') : [],
+        // Действующие настройки (спека 018). Старый host поля не шлёт — пусто.
+        settings: Array.isArray(source.settings)
+          ? source.settings
+            .filter((item) => item !== null && typeof item === 'object')
+            .map((item) => ({
+              key: textOf(item.key),
+              title: textOf(item.title),
+              value: textOf(item.value),
+              // Варианты есть только у перечислимых ключей: мусор от host — пусто.
+              allowed: Array.isArray(item.allowed) ? item.allowed.filter((option) => typeof option === 'string') : [],
+              // Область значения: своё у спеки, общее из конфига или умолчание.
+              scope: item.scope === 'spec' || item.scope === 'common' ? item.scope : 'default',
+              // Элемент управления: переключатель, поле с шагом или поле списка.
+              control: pickControl(item),
+              step: Number.isFinite(Number(item.step)) && Number(item.step) > 0 ? Number(item.step) : 1,
+            }))
+            .filter((item) => item.key.trim() !== '')
+          : [],
         warnings: Array.isArray(source.warnings) ? source.warnings.filter((item) => typeof item === 'string') : [],
         specs,
       }
@@ -273,6 +325,56 @@ window.__ModuleLoader__.load({
         pressed: mode !== 'off',
         disabled: data.spec === '',
       }
+    }
+
+    /**
+     * Раздел настроек попапа (FR-001): каждый ключ с действующим значением,
+     * областью и элементом управления — переключатель для перечислимых,
+     * поле с шагом для числовых, поле для списка ролей (FR-002).
+     *
+     * Модель только описывает, что видно; действия — строки команд `/dspec
+     * settings …` (`line`), их выполняет композер. Своего парсера валидации нет:
+     * неизвестное значение отклонит команда (AC-007).
+     */
+    function settingsModel(data, t) {
+      const hasSpec = data.spec !== ''
+      const scopeText = {
+        spec: t('settings.spec'),
+        common: t('settings.common'),
+        default: t('settings.default'),
+      }
+      return data.settings.map((item) => {
+        // Незнакомый тип элемента: перечислимый ключ — переключатель, остальное — поле.
+        const control = pickControl(item)
+        const allowed = item.allowed
+        const current = allowed.indexOf(item.value)
+        return {
+          key: item.key,
+          label: item.title === '' ? item.key : item.title,
+          title: item.key,
+          value: item.value,
+          allowed,
+          scope: item.scope,
+          scopeLabel: scopeText[item.scope] ?? scopeText.default,
+          // Переключатель или поле с шагом: у списка ролей — текст через запятую.
+          control,
+          step: item.step,
+          // Переключатель листает допустимые варианты: следующее значение по кругу.
+          next: control === 'toggle' && allowed.length > 0
+            ? allowed[(current + 1) % allowed.length]
+            : undefined,
+          // Запись значения — команда: та же валидация, что у `key=value`.
+          line: (value) => (hasSpec
+            ? `/dspec settings spec ${item.key}=${value}`
+            : `/dspec settings ${item.key}=${value}`),
+          commonLine: (value) => `/dspec settings ${item.key}=${value}`,
+          resetLine: `/dspec settings spec reset ${item.key}`,
+          // Сброс есть только у своего значения спеки (AC-008); общее — у всех.
+          resettable: hasSpec && item.scope === 'spec',
+          disabled: !hasSpec,
+          hint: t('settings.hint'),
+        }
+      })
     }
 
     /** Уровень чипа по ширине окна: полный, короткий или только значок. */
@@ -423,6 +525,12 @@ window.__ModuleLoader__.load({
         picker: { specs: data.specs, empty: data.specs.length === 0 },
         // Переключатель «обсуждение»: текущее состояние снимка и подсказка про CLI.
         discuss,
+        // Раздел настроек (FR-001): ключ, значение, область, элемент управления.
+        settings: {
+          label: t('label.settings'),
+          empty: data.settings.length === 0,
+          items: settingsModel(data, t),
+        },
         actions: actions.map((action) => ({ ...action, primary: action.key === primary })),
       }
     }
@@ -675,9 +783,34 @@ window.__ModuleLoader__.load({
         padding: '2px 6px',
         whiteSpace: 'nowrap',
       },
-      warn: { color: 'var(--dsw-alias-state-warn-primary)', marginTop: '6px' },
-      error: { color: 'var(--dsw-alias-state-error-primary)', marginTop: '6px' },
+      warn: { color: 'var(--dsw-alias-state-warn-primary)', marginTop: '6px' },      error: { color: 'var(--dsw-alias-state-error-primary)', marginTop: '6px' },
       checks: { color: 'var(--dsw-alias-state-warn-primary)' },
+      // Строка настройки: подпись, значение, область и элемент управления.
+      settingsRow: {
+        alignItems: 'center',
+        display: 'grid',
+        gap: '4px',
+        gridTemplateColumns: 'minmax(84px, 34%) minmax(0, 1fr) auto',
+        minHeight: '20px',
+      },
+      settingsValue: {
+        color: 'var(--dsw-alias-label-primary)',
+        fontSize: '11px',
+        fontVariantNumeric: 'tabular-nums',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      scope: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '10px', whiteSpace: 'nowrap' },
+      settingsControl: {
+        alignItems: 'center',
+        display: 'flex',
+        flex: '0 0 auto',
+        gap: '2px',
+        gridColumn: '1 / -1',
+        justifyContent: 'flex-end',
+      },
     }
 
     const TONE_COLOR = {
@@ -768,7 +901,89 @@ window.__ModuleLoader__.load({
         h('span', { style: styles.value, title: title ?? undefined }, value))
     }
 
-    /** Попап: шапка, строка сессии, сводка, предупреждения и кнопки. */
+    /**
+     * Раздел настроек попапа (FR-001, FR-002, FR-004): строка на ключ — подпись,
+     * значение с областью и элемент управления. Переключатель листает варианты,
+     * поле с шагом применяет число, «сброс» снимает значение спеки. Каждое
+     * действие кладёт команду `/dspec settings …` в композер и перезапрашивает
+     * снимок: панель показывает то, что сохранил host (AC-002, AC-008).
+     */
+    function SettingsSection({ model, t, run }) {
+      const [draft, setDraft] = React.useState({})
+      const items = model.items
+      return h('div', { key: 'settings', style: { ...styles.group, ...styles.divider } },
+        h('div', { style: styles.groupTitle }, model.label),
+        model.empty
+          ? h('div', { style: styles.groupTitle }, t('settings.empty'))
+          : items.map((item) => {
+            const typed = typeof draft[item.key] === 'string' ? draft[item.key] : item.value
+            const apply = (value) => {
+              const text = String(value ?? '').trim()
+              if (text === '') return
+              run(item.line(text))
+            }
+            // Элемент управления: переключатель, поле с шагом или список.
+            const control = item.control === 'toggle'
+              ? h('button', {
+                type: 'button',
+                style: styles.button,
+                disabled: item.disabled,
+                title: `${item.title}: ${item.next}`,
+                'aria-label': `${t('settings.toggle')}: ${item.title}`,
+                onClick: () => run(item.line(item.next)),
+              }, item.value)
+              : h('span', { style: { display: 'flex', gap: '2px', flex: '0 0 auto' } },
+                h('input', {
+                  type: item.control === 'number' ? 'number' : 'text',
+                  step: item.control === 'number' ? item.step : undefined,
+                  value: typed,
+                  disabled: item.disabled,
+                  style: { ...styles.input, width: '52px', padding: '1px 4px' },
+                  'aria-label': item.title,
+                  onChange: (event) => setDraft({ ...draft, [item.key]: event.target.value }),
+                  onKeyDown: (event) => {
+                    if (event.key !== 'Enter') return
+                    event.preventDefault?.()
+                    apply(event.target.value)
+                  },
+                }),
+                h('button', {
+                  type: 'button',
+                  style: styles.button,
+                  disabled: item.disabled,
+                  title: t('settings.applyTitle'),
+                  'aria-label': `${t('settings.apply')}: ${item.title}`,
+                  onClick: () => apply(typed),
+                }, t('settings.apply')))
+            return h('div', { key: item.key, style: styles.settingsRow },
+              h('span', { style: styles.key, title: item.title }, item.label),
+              h('span', { style: styles.settingsValue, title: `${item.key}: ${item.value}` }, item.value),
+              // Область действия — подпись у значения: спека, общее, умолчание.
+              h('span', { style: styles.scope, title: item.hint }, item.scopeLabel),
+              h('span', { style: styles.settingsControl },
+                control,
+                // Сброс своего значения спеки: действует общее или умолчание.
+                item.resettable
+                  ? h('button', {
+                    type: 'button',
+                    style: styles.button,
+                    title: t('settings.resetTitle'),
+                    'aria-label': `${t('settings.reset')}: ${item.title}`,
+                    onClick: () => run(item.resetLine),
+                  }, t('settings.reset'))
+                  : null,
+                // Значение для всех спек: пишется в `.dspec/config.json`.
+                h('button', {
+                  type: 'button',
+                  style: styles.button,
+                  title: t('settings.saveCommonTitle'),
+                  'aria-label': `${t('settings.saveCommon')}: ${item.title}`,
+                  onClick: () => run(item.commonLine(typed)),
+                }, t('settings.saveCommon'))))
+          }))
+    }
+
+    /** Попап: шапка, строка сессии, сводка, настройки, предупреждения и кнопки. */
     function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh, toggleDiscuss, discussError }) {
       // Ряд кнопок заменяется списком спек или полем ввода темы.
       const [mode, setMode] = React.useState('actions')
@@ -814,6 +1029,8 @@ window.__ModuleLoader__.load({
             }, discuss.label))))
         sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
       }
+      // Настройки — после данных спеки, выше предупреждений: видно всё (AC-001).
+      sections.push(h(SettingsSection, { key: 'settings-section', model: model.settings, t, run }))
       // Предупреждения — отдельный блок под разделителем, перед действиями.
       if (model.warnings.items.length > 0) {
         sections.push(h('div', { key: 'warn', style: { ...styles.warn, ...styles.divider } },
@@ -1219,6 +1436,7 @@ window.__ModuleLoader__.load({
         dotHint,
         popoverModel,
         discussModel,
+        settingsModel,
         popoverPlacement,
         pickLatest,
         postOpinions,

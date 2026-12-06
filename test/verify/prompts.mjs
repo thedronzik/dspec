@@ -1,11 +1,13 @@
 /**
  * Промпты этапов: сообщения, настройки прогона и контрольные фразы.
  * buildStageMessage, buildFixMessage, pickBatching, estimateRun, modelWarning, правила.
+ * Бюджеты по собранному сообщению — в test/verify/prompts-budget.mjs.
  */
 
 import assert from 'node:assert/strict'
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import {
   STAGE_ASSETS,
@@ -17,6 +19,17 @@ import {
 } from '../../lib/index.js'
 import { buildStep, modelWarning } from '../../lib/router.js'
 import { PROJECT_SECTIONS, checkProjectText } from '../../lib/project.js'
+
+const enc = new TextEncoder()
+
+/** Длина строки в байтах UTF-8: единица бюджетов (не символы). */
+const bytes = (text) => enc.encode(text).length
+
+/** Корень репозитория: от него читаются prompts/ и bench/. */
+const ROOT = fileURLToPath(new URL('../../', import.meta.url))
+
+/** Фикстура сообщений: каталог 001-demo, тема 'Демо'. */
+const FIXTURE = { specDir: 'context/spec/001-demo', topic: 'Демо', specsDir: 'context/spec' }
 
 /**
  * Набор тестов: buildStageMessage, buildFixMessage, pickBatching, estimateRun, modelWarning, правила.
@@ -213,12 +226,12 @@ export async function run({ test, tmp }) {
     assert.match(build, /на слайс/)
     assert.match(build, /deepseek-flash/)
     assert.match(verify, /deepseek-flash/)
+    // Сумма каталога prompts/ в байтах UTF-8: предел — из baseline (40000).
     const dir = new URL('../../prompts/', import.meta.url)
     let total = 0
-    for (const name of await readdir(dir)) total += (await readFile(new URL(name, dir))).length
-    // Предел — защита от распухания промптов; поднят на правило переноса ручных
-    // проверок (`[-]`), формат цитаты-сводки и перечень пяти стадий в _kernel.md.
-    assert.ok(total <= 34600, `prompts ${total} > 34600`)
+    for (const name of await readdir(dir)) total += bytes(await readFile(new URL(name, dir), 'utf8'))
+    // Предел — защита от распухания промптов; поднят под подключаемые модули.
+    assert.ok(total <= 40000, `prompts ${total} > 40000`)
   })
 
   await test('промпты: служебная разметка — только {{…}}, угловые скобки подаются как текст', async () => {
@@ -236,4 +249,152 @@ export async function run({ test, tmp }) {
     assert.match(plan, /- \[ \] \*\*Slice N: [^\n]*\[FR-…\]\*\*/u, 'plan.md: пример слайса')
     assert.match(plan, /- \[ \] T-NNN — [^\n]*\[Agent: coder\]/u, 'plan.md: пример задачи')
   })
+
+  // --- Спека 022: модульные промпты, бюджет по сообщению, порядок ради кеша ---
+
+  /** Запись реестра с выключенным условием: файла нет на диске. Как в prompts-budget.mjs. */
+  const offEntry = (name) => ({ name, file: `${name}-нет-такого-файла.md`, position: 'tail', enabled: () => false })
+
+  /**
+   * Журнал чтений файлов промптов: подменяем таблицу `promptIO.read`, через
+   * которую сборка читает ядро, этапный промпт и модули. Так проверка видит,
+   * что файл не открывается вовсе (AC-001), а не только что его строк нет в тексте.
+   */
+  const spyReads = async (fn) => {
+    const { promptIO } = await import('../../lib/stage-message.js')
+    const read = []
+    const realRead = promptIO.read
+    promptIO.read = async (file) => {
+      read.push(path.basename(String(file)))
+      return realRead(file)
+    }
+    try { return { result: await fn(), read } } finally { promptIO.read = realRead }
+  }
+
+  await test('AC-001: при off файл opinions.md не читается, строк нет (подмена чтения)', async () => {
+    const off = await spyReads(() => buildStageMessage({ ...FIXTURE, stage: 'plan', opinions: 'off', specText: '' }))
+    assert.equal(off.read.includes('opinions.md'), false, `при off прочитан opinions.md: ${off.read.join(', ')}`)
+    assert.doesNotMatch(off.result, /## Режим обсуждения|### Мнения/)
+    // Контроль: при on файл читается и строки в сообщении есть.
+    const on = await spyReads(() => buildStageMessage({ ...FIXTURE, stage: 'plan', opinions: 'on', specText: '' }))
+    assert.equal(on.read.includes('opinions.md'), true, 'при on opinions.md не прочитан')
+    assert.match(on.result, /## Режим обсуждения/)
+  })
+
+  await test('AC-002: подключённый модуль идёт после этапного промпта и шаблона', async () => {
+    const text = await readFile(path.join(ROOT, 'prompts', 'opinions.md'), 'utf8')
+    const marker = text.split('\n').find((line) => line.startsWith('Сначала блок'))
+    assert.ok(marker !== undefined, 'в opinions.md нет строки-маркера')
+    const message = await buildStageMessage({ ...FIXTURE, stage: 'plan', opinions: 'on', specText: '' })
+    const kernelAt = message.indexOf('## ПРАВИЛА РЕЗУЛЬТАТА')
+    const promptAt = message.indexOf('# Этап plan:')
+    const argsAt = message.indexOf('\n---\nАргументы:')
+    const moduleAt = message.indexOf(marker.trim())
+    assert.ok(kernelAt >= 0 && promptAt > kernelAt, 'ядро и этапный промпт на месте')
+    assert.ok(moduleAt > promptAt, 'модуль попал до этапного промпта')
+    assert.ok(moduleAt > argsAt, 'модуль попал до «Аргументы:» — он должен быть в хвосте')
+    // Модуль идёт первым в своём блоке: перед маркером — заголовок модуля.
+    // (Между «Дата:» и модулем переменной части тела уже нет — она до «Аргументы».)
+    assert.ok(message.slice(0, moduleAt).includes('\n\n## Режим обсуждения\n\n'), 'нет заголовка модуля перед маркером')
+    // Модуль завершает сообщение: после него — только перечень ролей.
+    const after = message.slice(message.indexOf('Роли: ') + 'Роли: '.length)
+    assert.equal(after.includes('\n\n'), false, 'модуль не последним блоком')
+    assert.equal(after.includes('---\n'), false, 'после модуля есть другой блок')
+  })
+
+  await test('AC-003: запись реестра с выключенным условием не меняет сообщение ни на байт', async () => {
+    const stageMessage = await import('../../lib/stage-message.js')
+    for (const stage of ['plan', 'build', 'verify']) {
+      const base = await buildStageMessage({ ...FIXTURE, stage })
+      // Фикстура второго модуля: выключенное условие и файл, которого нет.
+      const withOff = await spyReads(() => buildStageMessage({
+        ...FIXTURE,
+        stage,
+        moduleRegistry: [...stageMessage.MODULE_REGISTRY, offEntry('fixture-off')],
+      }))
+      assert.equal(withOff.result, base, `${stage}: выключенная запись изменила сообщение`)
+      assert.equal(withOff.read.includes('fixture-off-нет-такого-файла.md'), false, `${stage}: файл выключенного модуля прочитан`)
+      // Контроль: включённая запись меняет сообщение (файл фикстуры пишется тут же).
+      const file = `fixture-on-${stage}-${process.pid}.md`
+      const registry = [...stageMessage.MODULE_REGISTRY, { ...offEntry('fixture-on'), file, enabled: () => true }]
+      await writeFile(path.join(ROOT, 'prompts', file), 'ФИКСТУРА-МОДУЛЯ-ВКЛЮЧЕНА\n')
+      try {
+        const withOn = await spyReads(() => buildStageMessage({ ...FIXTURE, stage, moduleRegistry: registry }))
+        assert.notEqual(withOn.result, base, `${stage}: включённая запись ничего не добавила`)
+        assert.match(withOn.result, /ФИКСТУРА-МОДУЛЯ-ВКЛЮЧЕНА/, `${stage}: текста модуля нет в сообщении`)
+        assert.equal(withOn.read.includes(file), true, `${stage}: включённый модуль не прочитан`)
+      } finally {
+        await rm(path.join(ROOT, 'prompts', file), { force: true })
+      }
+    }
+  })
+
+  await test('AC-008/AC-009: тема, дата и модули — в хвосте после ядра, этапа и шаблона', async () => {
+    const date = new Date().toISOString().slice(0, 10)
+    // Переменная часть тела: шапка с темой, у verify — блок шаблона отчёта.
+    // Каждая часть в исходном порядке строк шаблона; между частями — конец тела.
+    const variableParts = {
+      plan: [['Тема: **ТЕМА-МЕТКА**']],
+      build: [['Тема: **ТЕМА-МЕТКА**']],
+      verify: [['Тема: **ТЕМА-МЕТКА**'], ['# Verification Report: ТЕМА-МЕТКА', `- **Date:** ${date}`]],
+    }
+    // Маркер конца стабильного тела этапа: последняя его строка.
+    const bodyEnd = {
+      plan: 'За один проход создай',
+      build: 'Заверши `✓ build: done`',
+      verify: 'Ответ заверши `✓ verify: done`',
+    }
+    for (const stage of ['plan', 'build', 'verify']) {
+      const message = await buildStageMessage({ ...FIXTURE, stage, topic: 'ТЕМА-МЕТКА', specQuote: '> ◆ 001-demo · draft · Демо' })
+      // Порядок блоков: ядро < этап < конец стабильного тела < переменные части
+      // (каждая строка на своём месте) < «Аргументы» < дата. Все смещения — в ошибке.
+      const anchors = [message.indexOf('## ПРАВИЛА РЕЗУЛЬТАТА'), message.indexOf(`# Этап ${stage}:`),
+        message.lastIndexOf(bodyEnd[stage]),
+        ...variableParts[stage].flatMap((part) => part.map((line) => message.indexOf(line))),
+        message.indexOf('\n---\nАргументы: ТЕМА-МЕТКА'), message.indexOf(`\nДата: ${date}`)]
+      assert.equal(anchors[0], 0, `${stage}: сообщение не начинается с ядра`)
+      for (let index = 0; index < anchors.length - 1; index += 1) {
+        assert.ok(anchors[index] >= 0, `${stage}: нет блока №${index} (${anchors.join(', ')})`)
+        assert.ok(anchors[index] < anchors[index + 1], `${stage}: порядок ${anchors.join(' ≥ ')}`)
+      }
+      // Стабильный префикс — всё до первой переменной части: ни значения темы,
+      // ни строки даты, ни пустых заготовок.
+      const stable = message.slice(0, anchors[2])
+      assert.equal(stable.includes('ТЕМА-МЕТКА'), false, `${stage}: тема в стабильной части`)
+      assert.equal(stable.includes(`Дата: ${date}`), false, `${stage}: строка даты в стабильной части`)
+      assert.doesNotMatch(stable, /\{\{(TOPIC|DATE|TEMPLATE|QUICK)\}\}/, `${stage}: заготовка в префиксе`)
+    }
+    // Дата одной строкой в каждом сообщении — ровно один раз.
+    const plan = await buildStageMessage({ ...FIXTURE, stage: 'plan' })
+    assert.equal(plan.split(`Дата: ${date}`).length - 1, 1, 'дата в сообщении не одна')
+  })
+
+  await test('AC-009: сообщения с разными темой и датой совпадают до переменного блока', async () => {
+    const today = new Date().toISOString().slice(0, 10)
+    for (const stage of ['plan', 'build', 'verify']) {
+      const first = await buildStageMessage({ ...FIXTURE, stage, topic: 'ТЕМА-МЕТКА-1' })
+      const second = await buildStageMessage({ ...FIXTURE, stage, topic: 'ТЕМА-МЕТКА-2-ДЛИННЕЕ' })
+      // Граница переменного блока — первая строка с темой: до неё сообщение
+      // не зависит ни от темы, ни от дня и совпадает байт в байт.
+      const cutFirst = first.indexOf('Тема: **ТЕМА-МЕТКА-1**')
+      const prefix = first.slice(0, cutFirst)
+      assert.ok(prefix.length > 0, `${stage}: нет шапки с темой или пуст префикс`)
+      assert.equal(prefix.includes(today), false, `${stage}: дата в префиксе`)
+      assert.equal(prefix, second.slice(0, second.indexOf('Тема: **ТЕМА-МЕТКА-2-ДЛИННЕЕ**')), `${stage}: префикс зависит от темы`)
+      // Префикс не обрывается на теме: в нём весь этапный промпт и шаблон.
+      assert.ok(prefix.lastIndexOf(`# Этап ${stage}:`) > 0, `${stage}: этапного промпта нет в префиксе`)
+    }
+  })
+
+  await test('splitVariables: строки с темой и датой вырезаются, остальное — в исходном порядке', async () => {
+    const { splitVariables } = await import('../../lib/stage-message.js')
+    const lines = ['# Этап', 'Работай: `{{SPEC_DIR}}`.', 'Тема: **{{TOPIC}}**.', 'Дальше — текст', '- **Date:** {{DATE}}']
+    const { stable, variable } = splitVariables(lines)
+    assert.deepEqual(stable, ['# Этап', 'Работай: `{{SPEC_DIR}}`.', 'Дальше — текст'])
+    assert.deepEqual(variable, ['Тема: **{{TOPIC}}**.', '- **Date:** {{DATE}}'])
+    // Строки не теряются и не дублируются; порядок внутри частей сохранён выше.
+    assert.deepEqual([...stable, ...variable].sort(), [...lines].sort())
+  })
+
+  // --- Спека 022: бюджет по собранному сообщению — test/verify/prompts-budget.mjs ---
 }

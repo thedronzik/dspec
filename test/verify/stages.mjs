@@ -63,7 +63,11 @@ export async function run({ test, tmp }) {
     // review из состояния не понижается правкой файлов: решение человека сильнее.
     assert.equal(stageFromFiles({ ...readyFiles, state: { stage: 'review' } }), 'review')
     // quick: файла задач нет — свежий отчёт с проверкой AC закрывает работы.
-    assert.equal(stageFromFiles({ state: { stage: 'working' }, hasReport: true }), 'review')
+    // Режим задаётся явно (FR-005): молчаливое «нет tasks.md — значит quick»
+    // пропускало не-quick спеку без плана в review (AC-009, спека 021).
+    assert.equal(stageFromFiles({ quick: true, state: { stage: 'working' }, hasReport: true }), 'review')
+    // Та же спека без режима quick — план неполный, работы не закрыты: draft.
+    assert.equal(stageFromFiles({ state: { stage: 'working' }, hasReport: true }), 'working')
     // Подготовка ещё не закончена: ни задач, ни отчёта — draft, а не ready.
     assert.equal(stageFromFiles({ state: { stage: 'draft' } }), 'draft')
     // Непустой файл задач без прошедших проверок — тоже draft (FR-003).

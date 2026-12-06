@@ -16,14 +16,20 @@ import { run as runState } from './verify/state.mjs'
 import { run as runStages } from './verify/stages.mjs'
 import { run as runRouter } from './verify/router.mjs'
 import { run as runChecks } from './verify/checks.mjs'
+import { run as runMarkdown } from './verify/markdown.mjs'
 import { run as runTasksParse } from './verify/tasks-parse.mjs'
 import { run as runTemplates } from './verify/templates.mjs'
 import { run as runLibContract } from './verify/lib-contract.mjs'
 import { run as runPrompts } from './verify/prompts.mjs'
+import { run as runPromptsBudget } from './verify/prompts-budget.mjs'
 import { run as runBudget } from './verify/budget.mjs'
 import { run as runProject } from './verify/project.mjs'
 import { run as runSettings } from './verify/settings.mjs'
+import { run as runSettingsPanel } from './verify/settings-panel.mjs'
+import { run as runSettingsPopover } from './verify/settings-popover.mjs'
 import { run as runCommands } from './verify/commands.mjs'
+import { run as runAcceptStale } from './verify/accept-stale.mjs'
+import { run as runAcceptStaleReview } from './verify/accept-stale-review.mjs'
 import { run as runQuote } from './verify/quote.mjs'
 import { run as runOpinions } from './verify/opinions.mjs'
 import { run as runDiscuss } from './verify/discuss.mjs'
@@ -53,14 +59,20 @@ await runState({ test, tmp })
 await runStages({ test, tmp })
 await runRouter({ test, tmp })
 await runChecks({ test, tmp })
+await runMarkdown({ test })
 await runTasksParse({ test, tmp })
 await runTemplates({ test, tmp })
 await runLibContract({ test, tmp })
 await runPrompts({ test, tmp })
+await runPromptsBudget({ test, tmp })
 await runBudget({ test, tmp })
 await runProject({ test, tmp })
 await runSettings({ test, tmp })
+await runSettingsPanel({ test })
+await runSettingsPopover({ test })
 await runCommands({ test, tmp })
+await runAcceptStale({ test, tmp })
+await runAcceptStaleReview({ test, tmp })
 await runQuote({ test })
 await runOpinions({ test, tmp })
 await runDiscuss({ test, tmp })
