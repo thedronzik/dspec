@@ -28,6 +28,7 @@ import { run as runQuote } from './verify/quote.mjs'
 import { run as runOpinions } from './verify/opinions.mjs'
 import { run as runDiscuss } from './verify/discuss.mjs'
 import { run as runPanelHost } from './verify/panel-host.mjs'
+import { run as runPanelPost } from './verify/panel-post.mjs'
 import { run as runPanel } from './verify/panel.mjs'
 import { run as runPanelModel } from './verify/panel-model.mjs'
 import { run as runSelf } from './verify/self.mjs'
@@ -64,6 +65,7 @@ await runQuote({ test })
 await runOpinions({ test, tmp })
 await runDiscuss({ test, tmp })
 await runPanelHost({ test, tmp })
+await runPanelPost({ test, tmp })
 await runPanel({ test, tmp })
 await runPanelModel({ test, tmp })
 await runSelf({ test, tmp })

@@ -94,9 +94,10 @@ export async function run({ test }) {
     assert.ok(client.length > 10_000, 'client.js не пуст и не урезан')
     // AC-003: пин по sha256; обновлён осознанно в спеке 015 (пять стадий,
     // без слоя статуса: ни `status`, ни `scenario` в снимке клиента) и в спеке 017
-    // (переключатель «обсуждение» в попапе, AC-016).
+    // (переключатель «обсуждение» в попапе, AC-016; слайс 5 — тело POST с
+    // `sessionId` и подсказка в панели вместо сообщения в чат, FR-005/FR-006).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, 'ce5c5ef2663a4237fccd9508749c73f5df2e6923c131217a10f37d865a796351', 'client.js изменён вне приёмки спеки')
+    assert.equal(digest, '8ba2ab8bec86936f838b470f5b724be0f0629223581d1c7f3ac048687dc58b0c', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')

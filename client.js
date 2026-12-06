@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
     }
 
     const ru = {
-      'collapsed.none': 'нет активной спеки',
+      'collapsed.none': '—',
       'collapsed.noData': 'нет данных',
       'collapsed.hint': 'dspec: показать панель',
       'label.topic': 'тема',
@@ -77,7 +77,7 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
-      'collapsed.none': 'no active spec',
+      'collapsed.none': '—',
       'collapsed.noData': 'no data',
       'collapsed.hint': 'dspec: show the panel',
       'label.topic': 'topic',
@@ -136,16 +136,33 @@ window.__ModuleLoader__.load({
       return body.payload ?? null
     }
 
+    /** Подсказка про CLI: без панели тот же режим ставит `/dspec discuss [off]`. */
+    function discussCliLine(t, on) {
+      return `/dspec discuss${on === true ? '' : ' off'}`
+    }
+
+    /**
+     * Объяснение сбоя переключателя (FR-005): где ещё включить режим и что
+     * панель ничего не отправила в чат.
+     *
+     * @param {string} error — HTTP-код или код ошибки маршрута.
+     * @param {string} cli — готовая строка команды CLI.
+     * @param {string} hint — подсказка про CLI из словаря клиента.
+     */
+    function discussFailure(error, cli, hint) {
+      return `режим не записан: ${textOf(error)} — ${hint} (${cli})`
+    }
+
     /**
      * Переключатель режима обсуждения (AC-016). POST повторяет `GET`: id сессии
      * уходит на сервер, в панели его по-прежнему нет — поля `sessionId` в данных нет.
      *
-     * @param {string} sessionId — id сессии DSH: адресат состояния.
+     * @param {string} sessionId — id сессии DSH: адресат состояния (FR-006).
      * @param {boolean} on — включить или выключить режим.
      * @returns {Promise<object>} новый снимок панели.
      */
     async function postOpinions(sessionId, on) {
-      const body = { opinions: on === true }
+      const body = { sessionId, opinions: on === true }
       const response = await fetch(API_PATH, {
         method: 'POST',
         cache: 'no-store',
@@ -351,16 +368,24 @@ window.__ModuleLoader__.load({
       const shape = stageShape(data.stage)
       // Устаревшее одобрение и сбой опроса красят подписи гейтов в ошибку (FR-003).
       const approvalStale = data.warnings.some((warning) => warning.startsWith('одобрение устарело'))
-      const primary = PRIMARY_BY_STAGE[data.stage] ?? 'status'
-      const actions = [
-        { key: 'session', label: t('action.session'), kind: 'session', disabled: options?.canStartSession !== true },
-        { key: 'switch', label: t('action.switch'), kind: 'picker' },
-        { key: 'newSpec', label: t('action.newSpec'), kind: 'input' },
-        { key: 'build', label: t('action.build'), line: '/dspec build', kind: 'command' },
-        { key: 'accept', label: t('action.accept'), line: '/dspec accept', kind: 'command' },
-        { key: 'status', label: t('action.status'), line: '/dspec', kind: 'command' },
-      ]
-      if (data.report !== '') {
+      // Без активной спеки строка действий — только выбор: переключиться на
+      // существующую спеку или создать новую. Командам стадии (build/accept/
+      // status) без спеки нечего адресовать.
+      const primary = hasSpec ? (PRIMARY_BY_STAGE[data.stage] ?? 'status') : 'newSpec'
+      const actions = hasSpec
+        ? [
+          { key: 'session', label: t('action.session'), kind: 'session', disabled: options?.canStartSession !== true },
+          { key: 'switch', label: t('action.switch'), kind: 'picker' },
+          { key: 'newSpec', label: t('action.newSpec'), kind: 'input' },
+          { key: 'build', label: t('action.build'), line: '/dspec build', kind: 'command' },
+          { key: 'accept', label: t('action.accept'), line: '/dspec accept', kind: 'command' },
+          { key: 'status', label: t('action.status'), line: '/dspec', kind: 'command' },
+        ]
+        : [
+          { key: 'switch', label: t('action.switch'), kind: 'picker' },
+          { key: 'newSpec', label: t('action.newSpec'), kind: 'input' },
+        ]
+      if (hasSpec && data.report !== '') {
         actions.push({ key: 'report', label: t('action.report'), line: `@${data.report}`, kind: 'command' })
       }
       return {
@@ -744,7 +769,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Попап: шапка, строка сессии, сводка, предупреждения и кнопки. */
-    function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh, toggleDiscuss }) {
+    function Popover({ model, view, t, act, run, close, placement, popoverRef, refresh, toggleDiscuss, discussError }) {
       // Ряд кнопок заменяется списком спек или полем ввода темы.
       const [mode, setMode] = React.useState('actions')
       const [draft, setDraft] = React.useState('')
@@ -811,6 +836,10 @@ window.__ModuleLoader__.load({
           model.warnings.more > 0
             ? h('div', null, `${t('warnings.more')} ${model.warnings.more}`)
             : null))
+      }
+      if (typeof discussError === 'string' && discussError !== '') {
+        // FR-005: сбой переключателя виден в панели рядом с режимом, а не в чате.
+        sections.push(h('div', { key: 'discuss-error', role: 'status', style: styles.error }, discussError))
       }
       if (view.error !== '' && !model.hasSpec) {
         sections.push(h('div', { key: 'error', style: styles.error }, view.error))
@@ -945,6 +974,8 @@ window.__ModuleLoader__.load({
       sessionIdRef.current = sessionId
       const reloadRef = React.useRef(null)
       const [placement, setPlacement] = React.useState(null)
+      // Сбой переключения режима обсуждения: живёт в панели, в чат не уходит.
+      const [discussError, setDiscussError] = React.useState('')
       const [width, setWidth] = React.useState(
         () => (typeof window === 'undefined' ? WIDTH_THRESHOLDS.full : window.innerWidth),
       )
@@ -1091,18 +1122,24 @@ window.__ModuleLoader__.load({
       }
       // Переключатель обсуждения пишет режим в состояние активной спеки и берёт
       // новый снимок: панель показывает то, что сохранил host (AC-011, AC-016).
-      // Сбой записи не роняет панель: остаётся прежний снимок и подсказка про CLI.
+      // Сбой записи остаётся в панели (FR-005): прежний снимок, подсказка про
+      // `/dspec discuss` и ни одного сообщения в чат — ход модели не стартует.
       const toggleDiscuss = async () => {
         const next = model.discuss.next
+        const cli = discussCliLine(t, next)
         try {
           const payload = await postOpinions(sessionIdRef.current ?? '', next)
-          if (payload === null) return
+          if (payload === null) {
+            setDiscussError(discussFailure('пустой ответ', cli, t('discuss.hint')))
+            return
+          }
           requestSeq.current += 1
           const seq = requestSeq.current
           setView((current) => pickLatest(current, seq, { payload, stale: false, error: '' }))
-        } catch {
-          // CLI/TUI доступны всегда: та же функция — командой /dspec discuss.
-          run(`/dspec discuss${next ? '' : ' off'}`)
+          setDiscussError('')
+        } catch (error) {
+          // `run` здесь не зовём: черновик ввода и переписка остаются как были.
+          setDiscussError(discussFailure(error?.message ?? error, cli, t('discuss.hint')))
         }
       }
 
@@ -1133,7 +1170,7 @@ window.__ModuleLoader__.load({
               title: model.header.hint,
             })),
           line === '' ? null : h('span', { style: styles.summary }, line))),
-        open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload, toggleDiscuss }) : null)
+        open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload, toggleDiscuss, discussError }) : null)
     }
 
     return {
@@ -1184,6 +1221,9 @@ window.__ModuleLoader__.load({
         discussModel,
         popoverPlacement,
         pickLatest,
+        postOpinions,
+        discussCliLine,
+        discussFailure,
         WIDTH_THRESHOLDS,
         styles,
         panelCss,

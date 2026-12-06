@@ -206,6 +206,9 @@ export async function run({ test }) {
     assert.equal(model.session.value, 'нет')
     assert.equal(model.header.tone, 'neutral')
     assert.equal(model.header.stage, '', 'без спеки стадия не выводится')
+    // Без спеки — только выбор: переключиться или создать; команд стадии нет.
+    assert.equal(Array.from(model.actions, (action) => `${action.key}${action.primary ? '*' : ''}`).join(','), 'switch,newSpec*')
+    assert.equal(model.actions.some((action) => action.kind === 'command'), false)
     assert.equal('scenario' in empty, false, 'в снимке нет слоя статуса')
   })
 

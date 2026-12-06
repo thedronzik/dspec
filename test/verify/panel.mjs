@@ -42,7 +42,8 @@ export async function run({ test }) {
     assert.equal(panel.summaryText(full, tRu, false, 'short'), '007')
     assert.equal(panel.summaryText(full, tRu, false, 'mini'), '')
     assert.ok(!panel.summaryText(full, tRu).includes('dspec'))
-    assert.equal(panel.summaryText(null, tRu), 'нет активной спеки')
+    // Без спеки чип короткий: прочерк, а не длинная подпись; смысл — в попапе.
+    assert.equal(panel.summaryText(null, tRu), '—')
     assert.equal(panel.summaryText(null, tRu, true), 'нет данных')
   })
 

@@ -23,7 +23,7 @@ import { GOOD_SPEC } from './checks.mjs'
 /** Слайсы и задачи проходят проверки: спека готова к `build`. */
 const CLEAN_TASKS = '- [ ] **Slice 1: работа и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — тест [Agent: reviewer]\n'
 
-const { panel, tRu } = await loadPanel()
+const { panel, tRu, setFetch } = await loadPanel()
 
 /** Хост DSH: команда dspec и маршрут панели; доставленные сообщения — в host.delivered. */
 function hostOf(workspace) {
@@ -307,20 +307,44 @@ export async function run({ test, tmp }) {
     assert.deepEqual(bad.allowed, ['on', 'off', 'auto'])
   })
 
-  await test('AC-016: переключатель в модели попапа и POST из клиента', async () => {
-    const source = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
-    // Модель попапа знает строку «обсуждение» и переключатель.
-    assert.match(source, /label\.discuss/)
-    assert.match(source, /discuss\.hint/)
-    assert.match(source, /function discussModel/)
-    // Клик по переключателю отправляет POST и берёт новый снимок.
-    assert.match(source, /async function postOpinions/)
-    assert.match(source, /method: 'POST'/)
-    assert.match(source, /toggleDiscuss/)
-    // В данных панели нет id сессии как поля: он уходит на сервер из props.
-    assert.equal(/sessionId:/.test(source), false, 'в панели завёлся id сессии')
-    // Подсказка про CLI/TUI, где панели нет (AC-016).
-    assert.equal(tRu('discuss.hint'), 'в CLI — /dspec discuss')
-    assert.match(source, /\/dspec discuss\$\{next \? '' : ' off'\}/)
+  await test('AC-019: тело POST из панели содержит sessionId и пишет спеку этой сессии', async () => {
+    const { dir, specDir } = await makeSpec('ws-panel-body')
+    // Вторая сессия со своей спекой: переключатель не должен её видеть.
+    const otherSpec = path.join(dir, 'context', 'spec', '002-other')
+    await mkdir(otherSpec, { recursive: true })
+    await writeFile(path.join(otherSpec, 'state.json'), JSON.stringify({ stage: 'working' }))
+    await writeFile(path.join(dir, '.dspec', 'sessions', 'second.json'), JSON.stringify({ spec: '002-other' }))
+    // Общий state — ловушка: без id сессии запись ушла бы сюда.
+    await writeFile(path.join(dir, '.dspec', 'state.json'), JSON.stringify({ spec: '001-demo' }))
+    const host = hostOf(dir)
+
+    // postOpinions клиента: подменяем fetch песочницы, ловим тело запроса.
+    const requests = []
+    const answer = { ok: true, status: 200, json: async () => ({ ok: true, payload: { spec: '002-other' } }) }
+    setFetch(async (url, init) => { requests.push({ url, init }); return answer })
+    let payload
+    try {
+      payload = await panel.postOpinions('second', true)
+    } finally {
+      // Возвращаем подмену песочницы к исходному отказу.
+      setFetch(payload === null ? () => Promise.reject(new Error('сеть в тестах не нужна')) : () => Promise.reject(new Error('нет сети')))
+    }
+    assert.deepEqual(payload, { spec: '002-other' })
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].url, '/dspec/api')
+    assert.equal(requests[0].init.method, 'POST')
+    const body = JSON.parse(requests[0].init.body)
+    // AC-019: поле sessionId непустое и равно id сессии этой панели.
+    assert.equal(body.sessionId, 'second')
+    assert.equal(body.opinions, true)
+
+    // Тот же путь до сервера: opinions — в state.json спеки сессии.
+    const posted = await host.request({ method: 'POST', body: requests[0].init.body })
+    assert.equal(posted.status, 200, JSON.stringify(posted))
+    assert.equal(posted.payload.spec, '002-other')
+    assert.equal(JSON.parse(await readFile(path.join(otherSpec, 'state.json'), 'utf8')).opinions, true)
+    // Спека 001 и общий state не тронуты.
+    assert.equal(JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8')).opinions, undefined)
+    assert.deepEqual(JSON.parse(await readFile(path.join(dir, '.dspec', 'state.json'), 'utf8')), { spec: '001-demo' })
   })
 }

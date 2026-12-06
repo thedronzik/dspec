@@ -104,6 +104,11 @@ export async function run({
         const state = await readSessionState(dir, config, 'session-new')
         assert.equal(state.spec, '001-legacy')
         assert.equal((await readSessionState(dir, config, '')).spec, '001-legacy')
+        // Чужой общий state новая сессия не наследует; свой id — читается.
+        await writeState(dir, config.stateFile, { spec: '002-other', stage: 'ready', session: { id: 'session-other' } })
+        assert.deepEqual(await readSessionState(dir, config, 'session-new'), {})
+        await writeState(dir, config.stateFile, { spec: '003-own', stage: 'draft', session: { id: 'session-new' } })
+        assert.equal((await readSessionState(dir, config, 'session-new')).spec, '003-own')
         assert.equal(safeSessionId('a/b c'), 'a_b_c')
         assert.ok(sessionStatePath(dir, '../x').startsWith(path.join(dir, '.dspec', 'sessions')))
       } finally {

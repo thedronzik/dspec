@@ -18,6 +18,10 @@ export async function loadPanel() {
     console,
   }
   vm.runInNewContext(clientSource, panelSandbox)
+  // Тесты POST подменяют fetch в песочнице: клиент берёт глобал оттуда.
+  const setFetch = (impl) => {
+    if (impl !== undefined) panelSandbox.fetch = impl
+  }
   const reactStub = {
     createElement: () => null,
     useState: () => [null, () => {}],
@@ -32,5 +36,5 @@ export async function loadPanel() {
   const panel = clientFactory((name) => panelModules[name]).__panel
   const tRu = (key) => panel.dictionaries.ru[key] ?? key
   const tEn = (key) => panel.dictionaries.en[key] ?? key
-  return { clientSource, panel, tRu, tEn }
+  return { clientSource, panel, tRu, tEn, setFetch }
 }

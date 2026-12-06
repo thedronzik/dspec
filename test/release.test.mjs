@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { acceptanceProblems, acceptedSpecOf, bumpVersionBadge, findEntry, parseChangelog, readmeVersionBadge, releaseAcceptance, releaseProblems, versionBadgeProblems } from '../lib/release.js'
+import { acceptanceProblems, acceptedSpecOf, bumpVersionBadge, findEntry, parseChangelog, readmeVersionBadge, releaseAcceptance, releaseEntity, releaseProblems, versionBadgeProblems } from '../lib/release.js'
 
 const CHANGELOG = [
   '# Changelog',
@@ -27,6 +27,16 @@ test('parseChangelog: версии, даты и тело', () => {
 test('findEntry: находит запись версии', () => {
   assert.equal(findEntry(CHANGELOG, '1.4.3').version, '1.4.3')
   assert.equal(findEntry(CHANGELOG, '9.9.9'), undefined)
+})
+
+test('releaseEntity: тег, заголовок и описание из записи CHANGELOG', () => {
+  assert.deepEqual(releaseEntity('1.5.0', findEntry(CHANGELOG, '1.5.0')), {
+    tag: 'v1.5.0',
+    title: 'v1.5.0',
+    notes: '## 1.5.0 — 2026-12-03\n\n- Настройки: таблица и мастер.',
+  })
+  // Без записи релиз всё равно именуется тегом, но описание пустое.
+  assert.deepEqual(releaseEntity('1.6.0'), { tag: 'v1.6.0', title: 'v1.6.0', notes: '' })
 })
 
 test('releaseProblems: нет записи / дубль / пустая', () => {

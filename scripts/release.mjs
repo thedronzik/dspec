@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /**
- * Выпуск версии: приёмка → лог изменений → тесты → тег с текстом записи → пуш.
+ * Выпуск версии: приёмка → лог изменений → тесты → тег → пуш → GitHub Release.
+ *
+ * Релиз — не только тег: на GitHub создаётся опубликованный Release с тем же
+ * описанием, что у записи CHANGELOG и аннотации тега. Без `gh` с авторизацией
+ * скрипт останавливается до тегов и пуша, чтобы не оставить полурелиз.
  *
  *   node scripts/release.mjs <версия> [--dry-run] [--workspace <путь>]
  *
@@ -13,7 +17,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
-import { bumpVersionBadge, findEntry, releaseAcceptance, releaseProblems } from '../lib/release.js'
+import { bumpVersionBadge, findEntry, releaseAcceptance, releaseEntity, releaseProblems } from '../lib/release.js'
 import { normalizeState } from '../lib/state.js'
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
@@ -118,12 +122,24 @@ if (problems.length > 0) {
 }
 
 const entry = findEntry(changelog, version)
+const entity = releaseEntity(version, entry)
 if (dryRun) {
   console.log(`[dry-run] ${entry.text}`)
+  console.log(`[dry-run] GitHub Release ${entity.tag}: «${entity.title}», описание — текст записи`)
   process.exit(0)
 }
 
 const git = (args) => execFileSync('git', args, { cwd: root, stdio: 'inherit' })
+const gh = (args, options = {}) => execFileSync('gh', args, { cwd: root, ...options })
+
+// GitHub Release — часть релиза. Проверяем gh с авторизацией до тестов, тега
+// и пуша: иначе тег окажется на origin без сущности релиза.
+try {
+  gh(['auth', 'status'], { stdio: 'ignore' })
+} catch {
+  console.error('релиз остановлен: нужен GitHub CLI (gh) с авторизацией — установите gh и выполните gh auth login')
+  process.exit(1)
+}
 // Тесты обязательны: без зелёного набора версия не выпускается.
 const node = (args) => execFileSync(process.execPath, args, {
   cwd: root,
@@ -147,7 +163,22 @@ if (bumped !== readme) {
 
 // --cleanup=verbatim: иначе git вырезает строки записи, начинающиеся с «#»,
 // и аннотация тега перестаёт совпадать с записью CHANGELOG.
-git(['tag', '-a', '--cleanup=verbatim', '-m', entry.text, `v${version}`])
+git(['tag', '-a', '--cleanup=verbatim', '-m', entry.text, entity.tag])
 git(['push', 'origin', 'HEAD'])
-git(['push', 'origin', `v${version}`])
-console.log(`выпущено: v${version}`)
+git(['push', 'origin', entity.tag])
+
+// Сущность релиза — часть выпуска: тег плюс опубликованный GitHub Release
+// с тем же описанием, что в CHANGELOG и аннотации тега.
+try {
+  gh(
+    ['release', 'create', entity.tag, '--verify-tag', '--title', entity.title, '--notes-file', '-'],
+    { input: entity.notes, stdio: ['pipe', 'inherit', 'inherit'] },
+  )
+} catch {
+  console.error([
+    `релиз остановлен: тег ${entity.tag} запушен, но GitHub Release не создан.`,
+    `повторите вручную: gh release create ${entity.tag} --verify-tag --title ${entity.title} --notes-file -`,
+  ].join('\n'))
+  process.exit(1)
+}
+console.log(`выпущено: ${entity.tag} — git-тег и GitHub Release`)
