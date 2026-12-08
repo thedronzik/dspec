@@ -17,7 +17,7 @@ import { GOOD_SPEC } from './checks.mjs'
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */
 export async function run({ test, tmp }) {
-  await test('contextSectionText: активная спека даёт путь и стадию', async () => {
+  await test('contextSectionText: активная спека даёт путь и стабильную подсказку', async () => {
     const workspace = path.join(tmp, 'ws-context')
     await mkdir(path.join(workspace, '.dspec'), { recursive: true })
     const spec = await createSpec(workspace, 'context/spec', 'Активная спека', '# {{TOPIC}}')
@@ -33,15 +33,23 @@ export async function run({ test, tmp }) {
     )
     await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify({ spec: spec.dir, stage: 'draft' }))
     const text = contextSectionText({ workspace })
+    // Секция висит в системном промпте каждый ход: держим её короткой.
+    assert.ok(text.length <= 400, `contextSectionText: ${text.length} символов, лимит 400`)
     assert.match(text, /001-aktivnaya-speka/)
-    assert.match(text, /стадия `ready`/)
-    assert.match(text, /Следующий шаг/)
-    // Открытый вопрос к пользователю возвращает спеку в черновик, и шаг его называет.
+    assert.match(text, /Стадию и следующий шаг/)
+    assert.match(text, /\/dspec status/)
+    assert.doesNotMatch(text, /стадия `/)
+    // Открытый вопрос не меняет путь спеки в системной секции.
     await writeFile(path.join(spec.specDir, 'functional-spec.md'),
       '# Functional Specification: Активная спека\n\n- **Status:** Draft\n\nFR-001 — требование.\nAC-001 — When да, then нет.\n\n- Поле X? [NEEDS CLARIFICATION: какое поле X]\n')
     const withQuestion = contextSectionText({ workspace })
-    assert.match(withQuestion, /стадия `draft`/)
-    assert.match(withQuestion, /Следующий шаг: ответить на открытые вопросы/)
+    assert.equal(withQuestion, text)
+    // Смена спеки меняет путь, но не стадию: путь — единственная mutable-часть.
+    const second = await createSpec(workspace, 'context/spec', 'Другая спека', '# {{TOPIC}}')
+    await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify({ spec: second.dir }))
+    const other = contextSectionText({ workspace })
+    assert.match(other, /002-drugaya-speka/)
+    assert.doesNotMatch(other, /стадия `/)
   })
 
   await test('contextSectionText: читает state.json спеки, а не указатель сессии', async () => {
@@ -52,9 +60,18 @@ export async function run({ test, tmp }) {
     await writeFile(path.join(spec.specDir, 'state.json'), JSON.stringify({ stage: 'approved' }))
     await writeFile(path.join(workspace, '.dspec', 'sessions', 'sess.json'), JSON.stringify({ spec: spec.dir }))
     const text = contextSectionText({ workspace, stateFile: '.dspec/sessions/sess.json' })
-    // Старое approved в state.json спеки читается как working.
-    assert.match(text, /стадия `working`/)
-    assert.doesNotMatch(text, /`approved`/)
+    // Путь активной спеки виден, стадия — нет.
+    assert.match(text, /001-sostoyanie/)
+    assert.doesNotMatch(text, /`approved`|стадия `working`/)
+  })
+
+  await test('contextSectionText: закрытая спека (done) не попадает в контекст', async () => {
+    const workspace = path.join(tmp, 'ws-context-done')
+    await mkdir(path.join(workspace, '.dspec'), { recursive: true })
+    const spec = await createSpec(workspace, 'context/spec', 'Закрытая', '# {{TOPIC}}')
+    await writeFile(path.join(spec.specDir, 'functional-spec.md'), '# Functional Specification: Закрытая\n\n- **Status:** Completed\n')
+    await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify({ spec: spec.dir, stage: 'done' }))
+    assert.equal(contextSectionText({ workspace }), '')
   })
 
   await test('contextSectionText: без активной спеки — пустая строка', () => {
@@ -134,8 +151,9 @@ export async function run({ test, tmp }) {
     // NEXT_STEPS покрывает ровно пять стадий: старых веток нет.
     assert.deepEqual(Object.keys(NEXT_STEPS).sort(), ['done', 'draft', 'ready', 'review', 'working'])
     assert.deepEqual([...STAGES].sort(), ['done', 'draft', 'ready', 'review', 'working'])
-    assert.deepEqual(Object.keys(STAGE_ASSETS).sort(), ['build', 'plan', 'verify'])
+    assert.deepEqual(Object.keys(STAGE_ASSETS).sort(), ['build', 'opinion', 'plan', 'verify'])
     assert.equal(STAGE_ASSETS.verify.template, 'verification-report.md')
+    assert.equal(STAGE_ASSETS.opinion.prompt, 'opinion.md')
     assert.equal('template' in STAGE_ASSETS.build, false)
   })
 
@@ -262,10 +280,10 @@ export async function run({ test, tmp }) {
     await writeFile(path.join(spec.specDir, 'functional-spec.md'), GOOD_SPEC)
     await writeFile(path.join(workspace, '.dspec', 'state.json'), JSON.stringify({ spec: spec.dir }))
     const section = contextSectionText({ workspace })
-    // Причина — конкретные файлы, команда — /dspec plan.
-    assert.match(section, /стадия `draft`/)
-    assert.match(section, /Следующий шаг: добрать план: нет technical-considerations\.md, tasks\.md/)
-    assert.match(section, /\/dspec plan/)
+    // Причина и команда живут в /dspec status; секция стабильна.
+    assert.match(section, /Стадию и следующий шаг/)
+    assert.match(section, /\/dspec status/)
+    assert.doesNotMatch(section, /стадия `/)
   })
 
   await test('AC-008: инвариант «стадия → одна команда» для всех пяти стадий', () => {

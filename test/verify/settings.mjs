@@ -18,7 +18,6 @@ import { readEffectiveSettings } from '../../lib/settings-scope.js'
 import { readSpecState, writeSpecState } from '../../lib/state.js'
 import { settingsCommand } from '../../lib/commands/settings.js'
 import { createCommandContext } from '../../lib/commands/context.js'
-
 async function projectCase(prefix, body) {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
   try {
@@ -28,7 +27,6 @@ async function projectCase(prefix, body) {
     await rm(dir, { recursive: true, force: true })
   }
 }
-
 /**
  * Рабочий каталог со спекой и указателем сессии: настройки спеки пишутся в её
  * `state.json`, поэтому нужна настоящая спека с `stage` и одобрением.
@@ -73,6 +71,7 @@ export async function run({ test, tmp }) {
       review: 'advisory',
       reviewMinSlices: 5,
       slicesPerRun: 0,
+      maxSubagentsPerRun: 0,
       regressionSlice: false,
       batching: 'slice',
       projectMaxLines: 60,
@@ -83,7 +82,7 @@ export async function run({ test, tmp }) {
     }
     const table = settingsTable(config)
     const rows = table.split('\n').filter((line) => line.startsWith('| ') && !line.includes('---'))
-    assert.equal(rows.length, 12, 'заголовок и 11 настроек')
+    assert.equal(rows.length, 13, 'заголовок и 12 настроек')
     assert.ok(table.split('\n').length <= 30)
     // Спека 017: ключи обсуждения видны в таблице с текущим значением.
     assert.match(table, /\| opinions \| on \| off · on · auto \|/)
@@ -94,7 +93,7 @@ export async function run({ test, tmp }) {
   await test('мастер настроек: варианты ключа и значения, применение', () => {
     const config = { review: 'advisory', projectMaxLines: 60 }
     const keys = wizardKeyOptions(config)
-    assert.equal(keys.length, 12, '11 ключей и «ничего не менять»')
+    assert.equal(keys.length, 13, '12 ключей и «ничего не менять»')
     assert.ok(keys.some((option) => option.label === 'ничего не менять'))
     assert.ok(keys.find((option) => option.label === 'review').description.includes('advisory'))
     // Ключи обсуждения (спека 017): умолчания off и auto названы в описании.
@@ -126,6 +125,8 @@ export async function run({ test, tmp }) {
   await test('M4: parseSettingsArg', () => {  assert.equal(parseSettingsArg('').mode, 'show')
     assert.equal(parseSettingsArg('review=blocking').patch.review, 'blocking')
     assert.equal(parseSettingsArg('slicesPerRun=1').patch.slicesPerRun, 1)
+    assert.equal(parseSettingsArg('maxSubagentsPerRun=2').patch.maxSubagentsPerRun, 2)
+    assert.ok(parseSettingsArg('maxSubagentsPerRun=-1').error !== undefined)
     assert.equal(parseSettingsArg('batching=all').patch.batching, 'all')
     assert.equal(parseSettingsArg('reviewMinSlices=3').patch.reviewMinSlices, 3)
     assert.ok(parseSettingsArg('batching=parallel').error !== undefined)
@@ -235,6 +236,7 @@ export async function run({ test, tmp }) {
       review: 'advisory',
       reviewMinSlices: 5,
       slicesPerRun: 0,
+      maxSubagentsPerRun: 0,
       regressionSlice: false,
       batching: 'slice',
       projectMaxLines: 60,

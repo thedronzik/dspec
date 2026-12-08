@@ -19,9 +19,7 @@ import {
 } from '../../lib/index.js'
 import { buildStep, modelWarning } from '../../lib/router.js'
 import { PROJECT_SECTIONS, checkProjectText } from '../../lib/project.js'
-
 const enc = new TextEncoder()
-
 /** Длина строки в байтах UTF-8: единица бюджетов (не символы). */
 const bytes = (text) => enc.encode(text).length
 
@@ -52,15 +50,16 @@ export async function run({ test, tmp }) {
     assert.match(message, /subagent/)
     assert.match(message, /✓ build: done/)
     assert.match(message, /не больше 2 слайсов/)
+    assert.match(message, /Потолок субагентов за запуск: \*\*2\*\* \(0 — без ограничения\)/)
     assert.match(message, /прогони проверки ранее закрытых AC/)
     assert.match(message, /blocking/)
     // Порог делегирования однозначен: иначе модель решает «на глаз» и оставляет
     // работу в основном потоке даже на слайсе из 9 задач.
     assert.match(message, /задач больше 4 \*\*или\*\* файлов больше 3/)
+    assert.match(message, /\| FR \| AC \| Проверка \| Доказательство \| Статус \|/)
     assert.doesNotMatch(message, /\{\{[A-Z_]+\}\}/)
     assert.match(message, /001-demo/)
   })
-
   await test('buildStageMessage: verify встраивает шаблон verification-report', async () => {
     const message = await buildStageMessage({
       stage: 'verify',
@@ -101,6 +100,7 @@ export async function run({ test, tmp }) {
     assert.match(message, /первый незакрытый — `in_progress`/)
     assert.match(message, /Пункты другой спеки замени/)
     assert.match(message, /пересобери список заново/)
+    assert.match(message, /только карточку слайса/)
   })
 
   await test('pickBatching: до трёх слайсов — одним субагентом', () => {
@@ -226,12 +226,12 @@ export async function run({ test, tmp }) {
     assert.match(build, /на слайс/)
     assert.match(build, /deepseek-flash/)
     assert.match(verify, /deepseek-flash/)
-    // Сумма каталога prompts/ в байтах UTF-8: предел — из baseline (40000).
+    // Сумма каталога prompts/ в байтах UTF-8: предел — из baseline (37000).
     const dir = new URL('../../prompts/', import.meta.url)
     let total = 0
     for (const name of await readdir(dir)) total += bytes(await readFile(new URL(name, dir), 'utf8'))
-    // Предел — защита от распухания промптов; поднят под подключаемые модули.
-    assert.ok(total <= 40000, `prompts ${total} > 40000`)
+    // Предел — защита от распухания промптов; после сжатия снова ниже HEAD.
+    assert.ok(total <= 37000, `prompts ${total} > 37000`)
   })
 
   await test('промпты: служебная разметка — только {{…}}, угловые скобки подаются как текст', async () => {

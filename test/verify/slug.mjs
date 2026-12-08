@@ -7,6 +7,7 @@ import assert from 'node:assert/strict'
 
 import { nextIndex, slugify, transliterate } from '../../lib/slug.js'
 import { parseTaskLink, taskLinkSlug } from '../../lib/links.js'
+import { parseSpecInput } from '../../lib/topic.js'
 import { matchSpec } from '../../lib/state.js'
 import { parseArgs } from '../../lib/index.js'
 import { buildStep, nextStep } from '../../lib/router.js'
@@ -45,7 +46,12 @@ export async function run({ test }) {
     assert.deepEqual(parseArgs('tech'), { command: 'topic', rest: 'tech' })
     assert.deepEqual(parseArgs('accept'), { command: 'accept', rest: '' })
     assert.deepEqual(parseArgs('build'), { command: 'build', rest: '' })
+    assert.deepEqual(parseArgs('opinion'), { command: 'opinion', rest: '' })
     assert.deepEqual(parseArgs('switch 003'), { command: 'switch', rest: '003' })
+    // Хвост `new` не склеивается: многострочное ТЗ сохраняет структуру.
+    const multiline = parseArgs('new https://bik.planfix.ru/task/1\nПервая строка\nВторая строка')
+    assert.equal(multiline.command, 'new')
+    assert.equal(multiline.rest, 'https://bik.planfix.ru/task/1\nПервая строка\nВторая строка')
   })
 
 
@@ -93,8 +99,18 @@ export async function run({ test }) {
 
   await test('ссылка на задачу Planfix разбирается', () => {
     const url = parseTaskLink('https://acme.planfix.ru/task/1234')
-    assert.deepEqual(url, { provider: 'planfix', id: '1234', url: 'https://acme.planfix.ru/task/1234' })
+    assert.deepEqual(url, {
+      provider: 'planfix',
+      id: '1234',
+      url: 'https://acme.planfix.ru/task/1234',
+      matched: 'https://acme.planfix.ru/task/1234',
+    })
     assert.equal(taskLinkSlug(url), 'planfix-1234')
+    // Многострочный ввод: url — только ссылка, а не весь текст. Иначе она
+    // попадала в source состояния и в шапку спеки.
+    const withText = parseTaskLink('https://acme.planfix.ru/task/191213\nРасшифровка ТЗ')
+    assert.equal(withText?.url, 'https://acme.planfix.ru/task/191213')
+    assert.equal(withText?.matched, 'https://acme.planfix.ru/task/191213')
 
     assert.equal(parseTaskLink('acme.planfix.ru/task/77')?.id, '77')
     assert.equal(parseTaskLink('https://acme.planfix.ru/task/list?taskId=512')?.id, '512')
@@ -106,6 +122,41 @@ export async function run({ test }) {
     assert.equal(parseTaskLink(''), null)
     assert.equal(parseTaskLink('https://github.com/o/r/issues/5'), null)
     assert.equal(taskLinkSlug(null), '')
+  })
+
+  await test('parseSpecInput: длинный запрос не становится темой спеки', () => {
+    const request = [
+      'Расшифровка текста постановки задачи клиента от меня:',
+      '1. виджет - это желтый значок-подарка в правом нижнем углу',
+      '2. при клике или 3-5 сек он раскрывается в фирменный виджет',
+    ].join('\n')
+    const parsed = parseSpecInput(`https://bik.planfix.ru/task/191213\n${request}`)
+    // Первая строка после ссылки — преамбула, следующая длиннее названия:
+    // тема — задача, а не кусок ТЗ; полный текст остаётся в request.
+    assert.equal(parsed.title, 'Задача Planfix 191213')
+    assert.equal(parsed.source, 'https://bik.planfix.ru/task/191213')
+    assert.equal(parsed.request, request)
+    assert.ok(!parsed.title.includes('виджет'))
+  })
+
+  await test('parseSpecInput: короткая тема остаётся темой, ссылка — метаданные', () => {
+    const parsed = parseSpecInput('https://bik.planfix.ru/task/191213 Экспорт отчёта в XLSX')
+    assert.equal(parsed.title, 'Экспорт отчёта в XLSX')
+    assert.equal(parsed.request, '')
+    assert.equal(parsed.link?.id, '191213')
+
+    const plain = parseSpecInput('Экспорт отчёта в XLSX')
+    assert.equal(plain.title, 'Экспорт отчёта в XLSX')
+    assert.equal(plain.request, '')
+    assert.equal(plain.link, null)
+  })
+
+  await test('parseSpecInput: длинная тема обрезается, полный текст — в request', () => {
+    const long = `Экспорт отчёта о продажах ${'в формате XLSX '.repeat(12)}`
+    const parsed = parseSpecInput(long)
+    assert.ok(parsed.title.length <= 81, `тема ${parsed.title.length} символов`)
+    assert.equal(parsed.request, long.trim())
+    assert.equal(parseSpecInput('').title, '')
   })
 
   await test('рабочие команды не потерялись при сужении интерфейса', () => {

@@ -25,12 +25,15 @@ export async function run({ test }) {
     const module = await import('../../lib/index.js')
     assert.deepEqual(Object.keys(module).sort(), [
       'DEFAULTS',
+      'MESSAGE_ASSETS',
       'STAGE_ASSETS',
+      'STAGE_BLOCK',
       'apply',
       'approvalIsStale',
       'artifactsHash',
       'buildFixMessage',
       'buildStageMessage',
+      'checkResponse',
       'completedMismatchWarning',
       'deliver',
       'draftReasonsFromFiles',

@@ -1,6 +1,7 @@
 .idea/
 node_modules/
 *.log
+*.iml
 
 # Локальные артефакты работы dspec: спеки и состояние сессии
 .dspec/

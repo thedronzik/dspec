@@ -88,7 +88,7 @@ context/spec/NNN-slug/
 ■ имя-этапа: blocked — причина
 ```
 
-`имя-этапа` — `plan`, `build`, `verify`, `fix`, `project`, `manual-tests`, `repair`.
+`имя-этапа` — `plan`, `build`, `verify`, `fix`, `opinion`, `project`, `manual-tests`, `repair`.
 
 ### 4.4 Стадии
 
@@ -232,7 +232,9 @@ dspec/
   lib/checks.js            # механические проверки спеки, задач, отчёта
   lib/links.js             # разбор ссылок на задачи Planfix
   lib/slug.js              # транслитерация и нумерация каталогов
-  prompts/                 # _kernel.md, plan.md, build.md, verify.md, fix.md
+  lib/run-stage.js         # общая отправка этапа: plan/build/verify/opinion
+  lib/request-analysis.js  # маркеры перекрытия request.md и след в Change Log
+  prompts/                 # _kernel.md, plan.md, build.md, verify.md, fix.md, opinion.md, request.md
   templates/               # functional-spec, technical-considerations, tasks, verification-report, project
   docs/                    # design.md, gates.md
   examples/                # кейсы промптов, check.mjs, стенд example-orders

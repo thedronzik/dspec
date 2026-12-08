@@ -267,6 +267,7 @@ export async function run({
       const source = [
         await readFile(new URL('../../lib/commands/spec.js', import.meta.url), 'utf8'),
         await readFile(new URL('../../lib/commands/workflow.js', import.meta.url), 'utf8'),
+        await readFile(new URL('../../lib/run-stage.js', import.meta.url), 'utf8'),
       ].join('\n')
       // Шаг и цитата считаются по стадии спеки: `build`/`verify` — команды, не стадии.
       assert.ok(source.includes('nextFor(specDir, specStage)'), 'шаг считается по стадии спеки')
@@ -278,7 +279,6 @@ export async function run({
       // Старых стадий в командах не осталось.
       assert.equal(/'sliced'|'approved'|'implemented'|'verified'|'completed'|'reopened'|'planned'/.test(source), false)
     })
-
   await test('artifactsHash: правка меняет отпечаток', async () => {
       const workspace = path.join(tmp, 'ws4')
       await mkdir(workspace, { recursive: true })

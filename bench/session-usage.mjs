@@ -11,6 +11,7 @@
  * Использование:
  *   node bench/session-usage.mjs <каталог сессий | каталог сессии | файл> [...]
  *   node bench/session-usage.mjs --json ...   # сырые числа
+ *   node bench/session-usage.mjs --tree ...   # корень + все субагенты по parentSession
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -79,6 +80,7 @@ function sessionFiles(target, depth = 0) {
 }
 
 const asJson = process.argv.includes('--json')
+const asTree = process.argv.includes('--tree')
 const targets = process.argv.slice(2).filter((arg) => !arg.startsWith('--'))
 const summary = []
 const total = { steps: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
@@ -88,6 +90,7 @@ for (const target of targets) {
     const stat = {
       file,
       id: '',
+      parent: '',
       cwd: '',
       steps: 0,
       input: 0,
@@ -108,6 +111,7 @@ for (const target of targets) {
       if (event.type === 'session') {
         stat.id = event.id ?? ''
         stat.cwd = event.cwd ?? ''
+        stat.parent = event.parentSession ?? ''
         if (typeof event.createdAt === 'number') stat.first = event.createdAt
         continue
       }
@@ -133,7 +137,7 @@ for (const target of targets) {
     summary.push(stat)
     for (const key of ['steps', 'input', 'output', 'cacheRead', 'cacheWrite']) total[key] += stat[key]
 
-    if (!asJson) {
+    if (!asJson && !asTree) {
       const share = stat.processed === 0 ? 0 : Math.round((stat.cacheRead / stat.processed) * 100)
       const minutes = stat.last > stat.first ? ((stat.last - stat.first) / 60000).toFixed(1) : '—'
       console.log(
@@ -148,8 +152,53 @@ for (const target of targets) {
 total.billed = total.input + total.output
 total.processed = total.billed + total.cacheRead + total.cacheWrite
 
+/** Дерево «корень → все субагенты» по parentSession; суммы включают потомков. */
+function sessionTrees(rows) {
+  const byId = new Map(rows.filter((row) => row.id !== '').map((row) => [row.id, row]))
+  const children = new Map()
+  for (const row of rows) {
+    if (row.parent === '' || !byId.has(row.parent)) continue
+    if (!children.has(row.parent)) children.set(row.parent, [])
+    children.get(row.parent).push(row)
+  }
+  const zero = { steps: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, billed: 0, processed: 0, sessions: 0 }
+  const sum = (row, seen) => {
+    if (seen.has(row.id)) return { ...zero }
+    seen.add(row.id)
+    const acc = {
+      steps: row.steps,
+      input: row.input,
+      output: row.output,
+      cacheRead: row.cacheRead,
+      cacheWrite: row.cacheWrite,
+      billed: row.billed,
+      processed: row.processed,
+      sessions: 1,
+    }
+    for (const child of children.get(row.id) ?? []) {
+      const under = sum(child, seen)
+      for (const key of Object.keys(acc)) acc[key] += under[key]
+    }
+    return acc
+  }
+  const roots = rows.filter((row) => row.parent === '' || !byId.has(row.parent))
+  return roots.map((root) => ({ root, total: sum(root, new Set()) })).sort((a, b) => b.total.billed - a.total.billed)
+}
+
+const trees = asTree ? sessionTrees(summary) : []
+
 if (asJson) {
-  console.log(JSON.stringify({ sessions: summary, total }, null, 2))
+  console.log(JSON.stringify({ sessions: summary, total, ...(asTree ? { trees } : {}) }, null, 2))
+} else if (asTree) {
+  console.log('КОРЕНЬ → ВСЕ СУБАГЕНТЫ (billed/cache включают потомков)')
+  for (const { root, total: own } of trees) {
+    const children = own.sessions - 1
+    const share = own.processed === 0 ? 0 : Math.round((own.cacheRead / own.processed) * 100)
+    console.log(
+      `${root.id}  сессий ${own.sessions} (субагентов ${children}), шагов ${own.steps}, ` +
+        `billed ${own.billed} (out ${own.output}), cache ${own.cacheRead}, кэш ${share}%`,
+    )
+  }
 } else if (summary.length > 1) {
   console.log(
     `ИТОГО: шагов ${total.steps}, billed ${total.billed} (in ${total.input} / out ${total.output}), ` +

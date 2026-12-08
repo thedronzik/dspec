@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 
 import { markdownClaims, markdownDefinitions, withoutCode } from '../../lib/markdown.js'
+import { reportStatuses } from '../../lib/checks.js'
 
 /** Номера в стабильном порядке — для deepEqual без зависимости от порядка Set. */
 const frsOf = (text) => [...markdownDefinitions(text).frs]
@@ -87,6 +88,25 @@ export async function run({ test }) {
       assert.deepEqual(frsOf(text), [])
       assert.deepEqual(acsOf(text), [])
     }
+  })
+
+  await test('reportStatuses: колонка «Результат» и статус без заголовка — тот же разбор, что у checkReport', () => {
+    const resultColumn = [
+      '| AC | Чем проверено | Результат |',
+      '|----|---------------|-----------|',
+      '| AC-001 | `node --test` | PASS |',
+      '| AC-002 | ручная проверка | FAIL |',
+      '| AC-003 | нет окружения | NOT TESTED |',
+    ].join('\n')
+    assert.deepEqual(reportStatuses(resultColumn), { fail: ['AC-002'], notTested: ['AC-003'] })
+
+    const noHeader = [
+      '| AC | Пункт |',
+      '|----|-------|',
+      '| AC-001 | PASS — `node --test` |',
+      '| AC-002 | FAIL — ожидали 2, получили 3 |',
+    ].join('\n')
+    assert.deepEqual(reportStatuses(noHeader), { fail: ['AC-002'], notTested: [] })
   })
 
   await test('грамматика определений живёт только в lib/markdown.js', async () => {

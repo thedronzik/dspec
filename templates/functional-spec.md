@@ -1,9 +1,9 @@
 # Functional Specification: {{TOPIC}}
 
-- **Topic:** {{TOPIC}}
 - **Status:** Draft
 - **Created:** {{DATE}}
 - **Spec:** {{ID}}-{{SLUG}}
+{{SOURCE_LINE}}
 
 ---
 

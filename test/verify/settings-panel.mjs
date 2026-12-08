@@ -126,11 +126,12 @@ export async function run({ test }) {
       assert.equal(typeof entry.hint, 'string')
       assert.notEqual(entry.hint.trim(), '', `${entry.key}: нет описания для «ⓘ»`)
     }
-    // Десять ключей разложены по группам ровно так, как в техспеке (§2).
+    // Двенадцать ключей разложены по группам ровно так, как в техспеке (§2).
     const groupsOf = Object.fromEntries(SETTINGS_SPEC.map((entry) => [entry.key, entry.group]))
     assert.deepEqual(groupsOf, {
       batching: 'run',
       slicesPerRun: 'run',
+      maxSubagentsPerRun: 'run',
       regressionSlice: 'run',
       'orchestrator.reasoningEffort': 'run',
       evidence: 'checks',
@@ -143,9 +144,9 @@ export async function run({ test }) {
     })
     // Внутри группы порядок прежний: перестановка подсказок не меняла таблицу.
     const order = SETTINGS_SPEC.map((entry) => entry.key)
-    assert.deepEqual(order.slice(0, 4), ['batching', 'slicesPerRun', 'regressionSlice', 'orchestrator.reasoningEffort'])
-    assert.deepEqual(order.slice(4, 7), ['evidence', 'review', 'reviewMinSlices'])
-    assert.deepEqual(order.slice(7), ['opinions', 'roles', 'projectMaxLines', 'projectMaxBytes'])
+    assert.deepEqual(order.slice(0, 5), ['batching', 'slicesPerRun', 'maxSubagentsPerRun', 'regressionSlice', 'orchestrator.reasoningEffort'])
+    assert.deepEqual(order.slice(5, 8), ['evidence', 'review', 'reviewMinSlices'])
+    assert.deepEqual(order.slice(8), ['opinions', 'roles', 'projectMaxLines', 'projectMaxBytes'])
 
     const rows = readEffectiveSettings({
       defaults: {},

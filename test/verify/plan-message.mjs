@@ -8,6 +8,9 @@
  */
 
 import assert from 'node:assert/strict'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
 
 import { buildStageMessage } from '../../lib/index.js'
 import { specGaps } from '../../lib/router.js'
@@ -78,5 +81,41 @@ export async function run({ test }) {
     // Блок только у этапа plan: у build его не бывает даже с причинами.
     const build = await buildStageMessage({ ...FIXTURE, stage: 'build', gaps: gapsOf({ missing: ['tasks.md'] }) })
     assert.doesNotMatch(build, /## Чего не хватает/)
+  })
+
+  await test('request.md: модуль разбора запроса и ответ в чате — только у plan', async () => {
+    const message = await buildStageMessage({
+      ...FIXTURE,
+      stage: 'plan',
+      topic: 'Задача Planfix 191213',
+      requestFile: 'context/spec/001-demo/request.md',
+    })
+    assert.match(message, /## Текст пользователя к задаче/)
+    assert.match(message, /context\/spec\/001-demo\/request\.md/)
+    assert.match(message, /ответь по пунктам/)
+    // Комментарий к задаче — не только «дополнение»: нужен перекрёстный разбор.
+    assert.match(message, /перекрыва/)
+    assert.match(message, /подтверждает/)
+    // Ядро разрешает отвечать на вопросы пользователя, не выходя за этап.
+    assert.match(message, /Вопросы о задаче,\s+плане, оценке/)
+    // Без request.md модуль выключен: короткая тема лишних инструкций не тянет.
+    assert.doesNotMatch(await buildStageMessage({ ...FIXTURE, stage: 'plan' }), /## Текст пользователя к задаче/)
+  })
+
+  await test('plan: инструкция «создай PROJECT.md» только когда файла нет', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-project-block-'))
+    try {
+      const without = await buildStageMessage({ ...FIXTURE, stage: 'plan', workspace: dir })
+      assert.match(without, /создай `PROJECT\.md`/)
+      await writeFile(path.join(dir, 'PROJECT.md'), '# Проект\n', 'utf8')
+      const withFile = await buildStageMessage({ ...FIXTURE, stage: 'plan', workspace: dir })
+      assert.doesNotMatch(withFile, /создай `PROJECT\.md`/)
+      assert.match(withFile, /Если `PROJECT\.md` есть/)
+      // Остальной plan не изменился по смыслу: шаги и формат ответа на месте.
+      assert.match(withFile, /## Формат ответа/)
+      assert.match(withFile, /✓ plan: done/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 }

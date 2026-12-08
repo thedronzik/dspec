@@ -181,11 +181,11 @@ export async function run({ test, tmp }) {
     assert.match(nextStepFor('draft', true, true, files.missingPlan).text, /открытые вопросы/)
     assert.match(nextStepFor('draft', false, false, files.missingPlan).text, /заполнить функциональную спеку/)
 
-    // Секция промпта: причина названа один раз, оба файла в тексте шага.
+    // Стабильная секция: причина и шаг не входят в кэш-префикс, их называет /dspec status.
     const section = contextSectionText({ workspace })
-    assert.match(section, /стадия `draft`/)
-    assert.match(section, /Следующий шаг: добрать план: нет technical-considerations\.md, tasks\.md/)
-    assert.equal((section.match(/technical-considerations\.md/g) ?? []).length, 1, 'причина названа дважды')
+    assert.match(section, /Стадию и следующий шаг/)
+    assert.match(section, /\/dspec status/)
+    assert.doesNotMatch(section, /стадия `|technical-considerations\.md|добрать план/)
 
     // quick без плана: стадия как раньше, и подсказка — прежний текст.
     const quickWorkspace = path.join(tmp, 'ws-stages-missing-plan-quick')
@@ -205,8 +205,8 @@ export async function run({ test, tmp }) {
       nextStepFor('ready'),
     )
     const quickSection = contextSectionText({ workspace: quickWorkspace })
-    assert.match(quickSection, /стадия `ready`/)
-    assert.match(quickSection, /build/)
+    assert.match(quickSection, /Стадию и следующий шаг/)
+    assert.match(quickSection, /\/dspec status/)
     assert.doesNotMatch(quickSection, /technical-considerations\.md|добрать план/)
   })
 

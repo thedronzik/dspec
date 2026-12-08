@@ -349,4 +349,41 @@ export async function run({ test }) {
       await rm(dir, { recursive: true, force: true })
     }
   })
+
+  await test('accept: quick-спека без tasks.md принимается', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-accept-quick-'))
+    try {
+      const specDir = path.join(dir, 'context', 'spec', '002-quick')
+      await mkdir(specDir, { recursive: true })
+      await writeFile(path.join(specDir, 'functional-spec.md'), [
+        '# Functional Specification: Быстрая',
+        '- **Status:** Draft',
+        '- **Mode:** quick',
+        '### FR-001 — Быстрое',
+        '- [ ] AC-001 — When быстрый путь, then спека принимается.',
+      ].join('\n'))
+      await writeFile(path.join(specDir, 'verification-report.md'), [
+        '# Verification Report',
+        '| FR | AC | Проверка | Доказательство | Статус |',
+        '|---|---|---|---|---|',
+        '| FR-001 | AC-001 | тест | `node test` → OK | PASS |',
+      ].join('\n'))
+      await writeSpecState(specDir, {
+        stage: 'review',
+        approvedAt: '2026-12-05T09:00:00.000Z',
+        approvalHash: await artifactsHash(specDir),
+        mode: 'quick',
+      })
+      await mkdir(path.join(dir, '.dspec', 'sessions'), { recursive: true })
+      await writeFile(
+        path.join(dir, '.dspec', 'sessions', 'q.json'),
+        JSON.stringify({ spec: '002-quick', session: { id: 'q', name: 'Q' } }),
+      )
+      const out = await commandHost([], 'q').run(dir, 'accept')
+      assert.equal(out.kind, 'success', out.text)
+      assert.match(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\**\s*Completed/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 }

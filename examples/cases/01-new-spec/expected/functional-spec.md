@@ -1,6 +1,5 @@
 # Functional Specification: Экспорт отчёта о продажах в XLSX
 
-- **Topic:** Экспорт отчёта о продажах в XLSX
 - **Status:** Draft
 - **Created:** 2026-11-16
 - **Spec:** 003-eksport-otcheta-o-prodazhakh-v-xlsx

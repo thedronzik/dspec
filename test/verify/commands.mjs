@@ -169,6 +169,8 @@ export async function run({ test }) {
       assert.match(spec, /Status:\**\s*Completed/)
       const report = await readFile(path.join(specDir, 'verification-report.md'), 'utf8')
       assert.match(report, /Принято с замечаниями.*AC-002/)
+      const acceptedState = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
+      assert.deepEqual(acceptedState.acceptanceDebt, ['AC-002: NOT TESTED'])
       // AC-004, AC-005: правка после приёмки переводит спеку в draft (FR-003:
       // пока идёт правка, стадии ready словом нет), снимает Status: Completed и
       // помечает отчёт устаревшим. В draft `ready` — только пересчёт по файлам.
@@ -183,6 +185,7 @@ export async function run({ test }) {
       const state = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
       assert.equal(typeof state.reportStaleAt, 'string', 'старый отчёт помечен устаревшим')
       assert.equal(state.cr.length, 1)
+      assert.equal(state.acceptanceDebt, undefined, 'долг приёмки снят правкой')
       // Одобрение снятое командой не возвращается в действие: отпечаток в файле
       // может остаться (слияние с диском), но стадия по файлам и `approvalIsStale`
       // снова требуют Г1 — правка артефактов сильнее протухшей записи (FR-002).
@@ -197,7 +200,6 @@ export async function run({ test }) {
       await rm(dir, { recursive: true, force: true })
     }
   })
-
   await test('FR-001: switch туда-обратно через две сессии сохраняет стадию и одобрение спеки', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-switch-'))
     try {
@@ -314,7 +316,7 @@ export async function run({ test }) {
     assert.match(delivered, /◆ 001-demo · working · Экспорт/)
     assert.equal((delivered.match(/> ◆ /g) ?? []).length, 1, 'строка со стадией одна')
     assert.doesNotMatch(delivered, /\\n> \*\*(stage|status|progress)\*\*/)
-    const source = await readFile(new URL('../../lib/commands/spec.js', import.meta.url), 'utf8')
+    const source = await readFile(new URL('../../lib/run-stage.js', import.meta.url), 'utf8')
     const quoteAt = source.indexOf('specQuote: formatSpecQuote({')
     assert.ok(quoteAt > 0, 'нет цитаты в runStage')
     const quote = source.slice(quoteAt, source.indexOf('})', quoteAt))

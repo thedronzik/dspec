@@ -9,6 +9,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { allTasksDone } from '../../lib/state.js'
+import { pickMaxSubagents } from '../../lib/approval.js'
 import { checkTasks, parseSlices, progress } from '../../lib/checks.js'
 import { parseSlices as parseSlicesFromMarkdown, parseTasks } from '../../lib/markdown.js'
 
@@ -130,6 +131,25 @@ export async function run({ test }) {
     for (const parser of ['splitRow', 'isSeparatorRow', 'parseTables', 'allMatches']) {
       assert.ok(!new RegExp(`function\\s+${parser}\\b`).test(checks), `checks.js не определяет ${parser}`)
     }
+  })
+
+  await test('pickMaxSubagents: авто-потолок по числу тяжёлых слайсов', () => {
+    const slice = (n, tasks = 5) => `- [ ] **Slice ${n}: s [FR-001]**\n`
+      + Array.from({ length: tasks }, (_, i) => `  - [ ] T-${n}0${i} — x`).join('\n')
+    const text = (n) => Array.from({ length: n }, (_, i) => slice(i + 1)).join('\n')
+    assert.equal(pickMaxSubagents(2, text(2)), 1)
+    assert.equal(pickMaxSubagents(2, text(4)), 2)
+    assert.equal(pickMaxSubagents(2, text(1)), 1)
+    assert.equal(pickMaxSubagents(2, ''), 2)
+    assert.equal(pickMaxSubagents(0, text(4)), 0)
+    assert.equal(pickMaxSubagents(1, text(4)), 1)
+    assert.equal(pickMaxSubagents(3, text(4)), 3)
+    // Три задачи, но четыре файла — слайс тоже тяжёлый.
+    const files = '- [ ] **Slice 1: s [FR-001]**\n'
+      + '  - [ ] T-101 — src/a.js src/b.js src/c.js README.md\n'
+      + '  - [ ] T-102 — src/a.js\n'
+      + '  - [ ] T-103 — tests/x.test.mjs\n'
+    assert.equal(pickMaxSubagents(2, files), 1)
   })
 
   await test('lib/markdown.js и lib/checks.js не длиннее 400 строк', async () => {

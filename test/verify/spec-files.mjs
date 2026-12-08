@@ -42,6 +42,32 @@ export async function run({
       assert.deepEqual(files, ['functional-spec.md'])
     })
 
+  await test('createSpec: длинный запрос — в request.md, заголовок один и короткий', async () => {
+      const workspace = path.join(tmp, 'ws-request')
+      await mkdir(workspace, { recursive: true })
+      const template = await readFile(new URL('../../templates/functional-spec.md', import.meta.url), 'utf8')
+      const request = 'Расшифровка текста постановки задачи клиента от меня:\n1. виджет-подарок и подписка'
+      const spec = await createSpec(workspace, 'context/spec', 'Задача Planfix 191213', template, 'planfix-191213', {
+        request,
+        source: 'https://bik.planfix.ru/task/191213',
+      })
+      const specText = await readFile(path.join(workspace, 'context/spec', spec.dir, 'functional-spec.md'), 'utf8')
+      assert.match(specText, /^# Functional Specification: Задача Planfix 191213$/m)
+      assert.doesNotMatch(specText, /Расшифровка/)
+      assert.doesNotMatch(specText, /\*\*Topic:\*\*/)
+      assert.match(specText, /- \*\*Source:\*\* https:\/\/bik\.planfix\.ru\/task\/191213/)
+      const requestText = await readFile(spec.requestFile, 'utf8')
+      assert.match(requestText, /^# Текст пользователя к задаче$/m)
+      assert.match(requestText, /Расшифровка текста постановки/)
+      assert.match(requestText, /https:\/\/bik\.planfix\.ru\/task\/191213/)
+    })
+
+  await test('checkSpec: текст запроса в заголовке — проблема, а не «тема»', () => {
+      const long = GOOD_SPEC.replace('# Functional Specification: Экспорт', `# Functional Specification: ${'текст запроса '.repeat(20)}`)
+      const checks = checkSpec(long)
+      assert.ok(checks.problems.some((problem) => /текст запроса, а не тема/.test(problem)), checks.problems.join('; '))
+    })
+
   await test('deriveStage: draft → ready по готовности артефактов', async () => {
       const workspace = path.join(tmp, 'ws2')
       await mkdir(workspace, { recursive: true })

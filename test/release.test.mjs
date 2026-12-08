@@ -57,6 +57,11 @@ test('acceptanceProblems: релиз только после приёмки', ()
   assert.match(acceptanceProblems({ spec: '001-demo' }, '').join('; '), /не принята/)
   // Стадия done без Status: Completed в артефакте тоже не приёмка.
   assert.match(acceptanceProblems({ spec: '001-demo', stage: 'done' }, draft).join('; '), /не принята/)
+  // «Принято с замечаниями» — не приёмка для релиза: долг блокирует тег.
+  const debt = { spec: '001-demo', stage: 'done', acceptanceDebt: ['AC-002: FAIL'] }
+  assert.match(acceptanceProblems(debt, completed).join('; '), /принята с замечаниями.*AC-002/)
+  assert.deepEqual(acceptanceProblems({ ...debt, acceptanceDebt: [] }, completed), [])
+  assert.deepEqual(acceptanceProblems({ ...debt, acceptanceDebt: null }, completed), [])
 })
 
 test('releaseProblems: новая запись должна быть сверху', () => {
@@ -156,6 +161,18 @@ test('releaseAcceptance: приёмка проверяется по катало
   })
   assert.equal(catalogWins.source, 'catalog')
   assert.deepEqual(catalogWins.problems, [])
+  // Долг приёмки в состоянии принятой спеки блокирует релиз: «принято с
+  // замечаниями» — не то же самое, что приёмка.
+  const debt = releaseAcceptance({
+    state: undefined,
+    specs: [{
+      id: '015-new',
+      state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z', acceptanceDebt: ['AC-006: FAIL'] },
+      specText: completed,
+    }],
+  })
+  assert.equal(debt.source, 'catalog')
+  assert.match(debt.problems.join('; '), /015-new принята с замечаниями.*AC-006/)
 })
 
 test('bumpVersionBadge: version и changelog в шапке README', () => {

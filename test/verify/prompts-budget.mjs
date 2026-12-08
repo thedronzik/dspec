@@ -61,7 +61,7 @@ export async function run({ test }) {
     const { stages } = await readBaseline()
     assert.ok(stages !== undefined, 'в baseline нет раздела stages')
     const over = []
-    for (const stage of ['plan', 'build', 'verify', 'fix']) {
+    for (const stage of ['plan', 'build', 'verify', 'fix', 'opinion']) {
       const now = await stageBytes(stage)
       const limit = stages[stage]
       // Падение называет этап и число байт.
@@ -69,6 +69,21 @@ export async function run({ test }) {
       else if (now > limit) over.push(`этап ${stage}: ${now} байт > ${limit}`)
     }
     assert.deepEqual(over, [], `бюджет собранных сообщений превышен: ${over.join('; ')}`)
+  })
+
+  await test('AC-005: plan с request.md — в пределах stages.planRequest', async () => {
+    const { stages } = await readBaseline()
+    const message = await buildStageMessage({
+      ...FIXTURE,
+      stage: 'plan',
+      topic: 'Задача Planfix 191213',
+      requestFile: 'context/spec/001-demo/request.md',
+    })
+    const now = bytes(message)
+    const limit = stages.planRequest ?? stages.plan
+    assert.ok(now <= limit, `plan с request.md: ${now} байт > ${limit}`)
+    // Модуль действительно подключён, а не просто уложился в бюджет.
+    assert.match(message, /## Текст пользователя к задаче/)
   })
 
   await test('AC-004: выключенный модуль не меняет бюджет собранных сообщений', async () => {

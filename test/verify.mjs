@@ -28,11 +28,16 @@ import { run as runSettings } from './verify/settings.mjs'
 import { run as runSettingsPanel } from './verify/settings-panel.mjs'
 import { run as runSettingsPopover } from './verify/settings-popover.mjs'
 import { run as runCommands } from './verify/commands.mjs'
+import { run as runHandoff } from './verify/handoff.mjs'
+import { run as runDebt } from './verify/debt.mjs'
 import { run as runAcceptStale } from './verify/accept-stale.mjs'
 import { run as runAcceptStaleReview } from './verify/accept-stale-review.mjs'
 import { run as runPlanGate } from './verify/plan-gate.mjs'
 import { run as runPlanCommand } from './verify/plan-command.mjs'
 import { run as runPlanMessage } from './verify/plan-message.mjs'
+import { run as runNewGuard } from './verify/new-guard.mjs'
+import { run as runRequest } from './verify/request.mjs'
+import { run as runResponse } from './verify/response.mjs'
 import { run as runQuote } from './verify/quote.mjs'
 import { run as runOpinions } from './verify/opinions.mjs'
 import { run as runDiscuss } from './verify/discuss.mjs'
@@ -76,11 +81,16 @@ await runSettings({ test, tmp })
 await runSettingsPanel({ test })
 await runSettingsPopover({ test })
 await runCommands({ test, tmp })
+await runHandoff({ test, tmp })
+await runDebt({ test, tmp })
 await runAcceptStale({ test, tmp })
 await runAcceptStaleReview({ test, tmp })
 await runPlanGate({ test, tmp })
 await runPlanCommand({ test, tmp })
 await runPlanMessage({ test, tmp })
+await runNewGuard({ test, tmp })
+await runRequest({ test, tmp })
+await runResponse({ test })
 await runQuote({ test })
 await runOpinions({ test, tmp })
 await runDiscuss({ test, tmp })

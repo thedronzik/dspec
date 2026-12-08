@@ -21,11 +21,11 @@ import { GOOD_SPEC } from './checks.mjs'
 const CLEAN_TASKS = '- [ ] **Slice 1: работа и тест [FR-001,FR-002,FR-003]**\n  - [ ] T-001 — тест [Agent: reviewer]\n'
 
 /** Подделка DSH: обработчик команды `dspec` и доставленные промпты. */
-function planHost() {
+function planHost(answer) {
   let handler
   const delivered = []
   apply({
-    get: () => undefined,
+    get: (name) => (name === 'userQuestions' && answer !== undefined ? { ask: async () => answer } : undefined),
     effect: () => () => {},
     on: () => {},
     inject: () => {},
@@ -94,20 +94,20 @@ export async function run({ test }) {
     }
   })
 
-  await test('AC-002: /dspec plan на ready-спеке — та же тема и стадия ready', async () => {
+  await test('AC-002: /dspec plan на ready-спеке без выбора — команды, без лишнего вызова', async () => {
     const { dir } = await workspaceWithActive('dspec-024-plan-ready-topic-', {
       spec: '# Functional Specification: Тема для плана\n\n- **Status:** Draft\n\nFR-001 — требование.\n- [ ] AC-001 — When да, then нет.\n',
       tasks: CLEAN_TASKS,
     })
     try {
       await writeFile(path.join(dir, 'context', 'spec', '001-demo', 'technical-considerations.md'), '# tech\n')
+      // Сервиса вопросов нет — не угадываем: называем /dspec build и /dspec opinion.
       const host = planHost()
       const out = await host.run(dir, 'plan')
       assert.equal(out.kind, 'success', out.text)
-      const printed = promptText(host.delivered[0])
-      assert.match(printed, /Тема: \*\*Тема для плана\*\*/)
-      assert.match(printed, /> ◆ 001-demo · ready · Тема для плана/)
-      assert.doesNotMatch(printed, /## Чего не хватает/)
+      assert.match(out.text, /\/dspec build/)
+      assert.match(out.text, /\/dspec opinion/)
+      assert.equal(host.delivered.length, 0, 'без выбора ушёл лишний промпт')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -149,7 +149,7 @@ export async function run({ test }) {
     }
   })
 
-  await test('AC-002: /dspec plan из ready — стадия ready без записи', async () => {
+  await test('AC-002: /dspec plan из ready — стадия ready без записи и без промпта', async () => {
     const { dir, specDir } = await workspaceWithActive('dspec-024-plan-ready-', { tasks: CLEAN_TASKS })
     try {
       await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
@@ -157,15 +157,106 @@ export async function run({ test }) {
       const host = planHost()
       const out = await host.run(dir, 'plan')
       assert.equal(out.kind, 'success', out.text)
-      assert.match(out.text, /План \(context\/spec\/001-demo\)/)
+      assert.match(out.text, /\/dspec build/)
       // План полный — блока «Чего не хватает» нет ни в ответе, ни в сообщении.
       assert.doesNotMatch(out.text, /Чего не хватает/)
-      assert.doesNotMatch(promptText(host.delivered[0]), /Чего не хватает/)
+      assert.equal(host.delivered.length, 0, 'без выбора ушёл лишний промпт')
       assert.equal((await stateOnDisk(specDir)).stage, undefined, 'команда записала стадию')
       assert.equal(await deriveStage(specDir, {}), 'ready')
       // Пересчёт по файлам без отдельной команды: /dspec зовёт build.
       const status = await host.run(dir, '')
       assert.match(status.text, /\/dspec build/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('AC-002: /dspec opinion — явный read-only этап, стадия не пишется', async () => {
+    const { dir, specDir } = await workspaceWithActive('dspec-opinion-', { tasks: CLEAN_TASKS })
+    try {
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
+      const host = planHost()
+      const out = await host.run(dir, 'opinion')
+      assert.equal(out.kind, 'success', out.text)
+      assert.match(out.text, /Мнение по спеке \(context\/spec\/001-demo\)/)
+      assert.equal(host.delivered.length, 1, 'opinion не отправлен')
+      const printed = promptText(host.delivered[0])
+      assert.match(printed, /# Этап opinion/)
+      assert.match(printed, /> ◆ 001-demo · ready · Экспорт/)
+      assert.equal((await stateOnDisk(specDir)).stage, undefined, 'opinion записал стадию')
+      assert.equal(await deriveStage(specDir, {}), 'ready')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('plan на working: прогресс и /dspec build, работы не запускаются', async () => {
+    const { dir, specDir } = await workspaceWithActive('dspec-plan-working-', { tasks: CLEAN_TASKS })
+    try {
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
+      await writeFile(path.join(specDir, 'state.json'), JSON.stringify({
+        stage: 'working',
+        approvedAt: '2026-12-05T10:00:00.000Z',
+        approvalHash: null,
+      }))
+      const host = planHost()
+      const out = await host.run(dir, 'plan')
+      assert.equal(out.kind, 'success', out.text)
+      assert.match(out.text, /Работы идут/)
+      assert.match(out.text, /\/dspec build/)
+      assert.match(out.text, /задачи 0\/1/)
+      assert.equal(host.delivered.length, 0, 'plan на working запустил build')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('plan на working: выбор «продолжить работы» запускает build', async () => {
+    const { dir, specDir } = await workspaceWithActive('dspec-plan-working-build-', { tasks: CLEAN_TASKS })
+    try {
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
+      await writeFile(path.join(specDir, 'state.json'), JSON.stringify({
+        stage: 'working',
+        approvedAt: '2026-12-05T10:00:00.000Z',
+        approvalHash: null,
+      }))
+      const host = planHost({ answers: [{ id: 'working', selected: ['продолжить работы'] }] })
+      const out = await host.run(dir, 'plan')
+      assert.equal(out.kind, 'success', out.text)
+      assert.equal(host.delivered.length, 1, 'build не отправлен')
+      assert.match(promptText(host.delivered[0]), /# Этап build/)
+      assert.match(out.text, /Запущено \(001-demo\)/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('plan на ready: выбор «мнение по спеке» отправляет opinion', async () => {
+    const { dir, specDir } = await workspaceWithActive('dspec-plan-ready-opinion-', { tasks: CLEAN_TASKS })
+    try {
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
+      const host = planHost({ answers: [{ id: 'ready', selected: ['мнение по спеке'] }] })
+      const out = await host.run(dir, 'plan')
+      assert.equal(out.kind, 'success', out.text)
+      assert.equal(host.delivered.length, 1, 'opinion не отправлен')
+      assert.match(promptText(host.delivered[0]), /# Этап opinion/)
+      assert.match(out.text, /Мнение по спеке/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('plan на ready: выбор «взять в работу» запускает build', async () => {
+    const { dir, specDir } = await workspaceWithActive('dspec-plan-ready-build-', { tasks: CLEAN_TASKS })
+    try {
+      await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
+      const host = planHost({ answers: [{ id: 'ready', selected: ['взять в работу'] }] })
+      const out = await host.run(dir, 'plan')
+      assert.equal(out.kind, 'success', out.text)
+      // build-промпт, а не plan/opinion: спека взята в работу.
+      assert.match(promptText(host.delivered[0]), /# Этап build/)
+      assert.match(out.text, /Запущено \(001-demo\)/)
+      assert.equal((await stateOnDisk(specDir)).stage, 'working')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -218,6 +309,69 @@ export async function run({ test }) {
       const status = await host.run(dir, '')
       assert.match(status.text, /Дальше: добрать план: нет technical-considerations\.md, tasks\.md/)
       assert.match(status.text, /\/dspec plan/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('new: длинный запрос остаётся в request.md, а не в заголовке спеки', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-new-request-'))
+    try {
+      const request = [
+        'Расшифровка текста постановки задачи клиента от меня:',
+        '1. виджет - это желтый значок-подарка в правом нижнем углу',
+        '2. при клике или 3-5 сек он раскрывается в фирменный виджет',
+      ].join('\n')
+      const host = planHost()
+      const out = await host.run(dir, `new https://bik.planfix.ru/task/191213\n${request}`)
+      assert.equal(out.kind, 'success', out.text)
+
+      const specDir = path.join(dir, 'context', 'spec', '001-planfix-191213')
+      const specText = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
+      // Тема одна и короткая: текста запроса в шапке нет вовсе.
+      assert.match(specText, /^# Functional Specification: Задача Planfix 191213$/m)
+      assert.doesNotMatch(specText, /Расшифровка|виджет - это/)
+      assert.equal((specText.match(/Задача Planfix 191213/g) ?? []).length, 1)
+      assert.match(specText, /- \*\*Source:\*\* https:\/\/bik\.planfix\.ru\/task\/191213/)
+      assert.doesNotMatch(specText, /\*\*Topic:\*\*/)
+
+      // Полный запрос — в отдельном источнике, модель получает путь, а не копию.
+      const requestText = await readFile(path.join(specDir, 'request.md'), 'utf8')
+      assert.match(requestText, /Расшифровка текста постановки/)
+      assert.match(requestText, /https:\/\/bik\.planfix\.ru\/task\/191213/)
+      // Переводы строк сохранились: parseArgs не склеил ТЗ в одну строку.
+      assert.match(requestText, /от меня:\n1\. виджет[^\n]*\n2\. при клике/)
+      const prompt = promptText(host.delivered[0])
+      assert.match(prompt, /request\.md/)
+      assert.match(prompt, /## Текст пользователя к задаче/)
+      assert.match(prompt, /Аргументы: Задача Planfix 191213/)
+      assert.doesNotMatch(prompt, /Расшифровка текста постановки/)
+
+      // source в состоянии спеки — только ссылка, а не весь запрос.
+      const state = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
+      assert.equal(state.source, 'https://bik.planfix.ru/task/191213')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  await test('new: повторный new по задаче дописывает комментарий, а не теряет', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-new-append-'))
+    try {
+      const host = planHost()
+      const first = 'Расшифровка комментария к задаче:\n1. первый пункт уточняет задачу'
+      const second = 'Расшифровка следующего комментария:\n1. этот пункт перекрывает первый; вместо него — второй'
+      await host.run(dir, `new https://bik.planfix.ru/task/191213\n${first}`)
+      const out = await host.run(dir, `new https://bik.planfix.ru/task/191213\n${second}`)
+      assert.equal(out.kind, 'success', out.text)
+      assert.match(out.text, /Текст добавлен в request\.md/)
+      // new = new + plan: существующая спека тоже получила план, а не только указатель.
+      assert.equal(host.delivered.length, 2)
+      assert.match(promptText(host.delivered[1]), /# Этап plan/)
+      const requestText = await readFile(path.join(dir, 'context', 'spec', '001-planfix-191213', 'request.md'), 'utf8')
+      assert.match(requestText, /первый пункт уточняет задачу/)
+      assert.match(requestText, /## Дополнение от/)
+      assert.match(requestText, /этот пункт перекрывает первый/)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

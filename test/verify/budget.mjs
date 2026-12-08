@@ -33,7 +33,7 @@ export async function run({ test }) {
 
   await test('сообщения этапов сохраняют контрольные правила', async () => {
     const rules = [
-      /1\.\s+Доказательство обязательно/u,
+      /1\.\s+Факт обязателен/u,
       /2\.\s+Запрещено/u,
       /3\.\s+Сверься с чек-листом/u,
       /4\.\s+Не устраняется/u,
@@ -64,6 +64,71 @@ export async function run({ test }) {
     }
     assert.match(messages.plan, /When …,\s*then/u, 'форма AC')
     assert.match(messages.plan, /AC-\*/u, 'требование отчёта по каждому AC')
+  })
+
+  await test('ответ: схема «итог / результат / проверка / запрос» во всех этапах', async () => {
+    const common = { specDir: '001-test', topic: 'тест', specsDir: 'context/spec' }
+    const messages = {
+      plan: await buildStageMessage({ ...common, stage: 'plan' }),
+      build: await buildStageMessage({ ...common, stage: 'build' }),
+      verify: await buildStageMessage({ ...common, stage: 'verify' }),
+      fix: await buildFixMessage({ specDir: '001-test', specsDir: 'context/spec', crId: 'CR-001', note: 'тест' }),
+    }
+    for (const [stage, text] of Object.entries(messages)) {
+      assert.match(text, /## Итог/, `${stage}: нет блока «Итог»`)
+      assert.match(text, /## Проверка/, `${stage}: нет блока «Проверка»`)
+      assert.match(text, /\| Что проверено \| Чем \| Факт \|/, `${stage}: нет таблицы проверки`)
+      assert.match(text, /## Ответ на запрос/, `${stage}: нет блока ответа на запрос`)
+      // Старого общего блока «сделано / доказательства / риски» больше нет.
+      assert.doesNotMatch(text, /сделано \/ доказательства \/ риски/u, `${stage}: остался старый формат`)
+    }
+    // Не только в ядре: каждый этап называет свой блок в собственной секции ответа.
+    const tail = (text, marker) => text.slice(text.lastIndexOf(marker))
+    assert.match(tail(messages.plan, '## Формат ответа'), /## План/, 'plan: нет блока «План»')
+    assert.match(tail(messages.build, '## 3. Ответ'), /## Изменения/, 'build: нет блока «Изменения»')
+    assert.match(tail(messages.verify, '## 5. Ответ'), /## Вердикт/, 'verify: нет блока «Вердикт»')
+    assert.match(tail(messages.fix, '## Формат ответа'), /## Правка/, 'fix: нет блока «Правка»')
+    // AWOS-принцип: явно назвать, что не проверено, и кто выполнял работу.
+    assert.match(tail(messages.build, '## 3. Ответ'), /## Пробелы/)
+    assert.match(tail(messages.build, '## 3. Ответ'), /## Исполнители/)
+    assert.match(tail(messages.verify, '## 5. Ответ'), /## Пробелы/)
+    assert.match(tail(messages.fix, '## Формат ответа'), /## Пробелы/)
+  })
+
+  await test('ответ: строка прогресса — из tasks.md, а не на глаз', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'dspec-progress-'))
+    try {
+      const specDir = path.join(dir, 'context', 'spec', '001-test')
+      await mkdir(specDir, { recursive: true })
+      const specText = [
+        '# Functional Specification: Тест',
+        '',
+        '### FR-001 — Работа',
+        '- [ ] AC-001 — When шаг, then результат.',
+        '- [ ] AC-002 — When другой шаг, then результат.',
+        '',
+        '## Change Log',
+        '- 2026-12-08 — FR-002 упомянут только в прозе, определением не является.',
+      ].join('\n')
+      await writeFile(path.join(specDir, 'functional-spec.md'), specText)
+      await writeFile(path.join(specDir, 'tasks.md'), [
+        '- [x] **Slice 1: первая [FR-001]**',
+        '  - [x] T-001 — сделать [Agent: coder]',
+        '  - [ ] T-002 — проверить [Agent: reviewer]',
+        '- [ ] **Slice 2: вторая [FR-001]**',
+        '  - [ ] T-003 — доделать [Agent: coder]',
+      ].join('\n'))
+      const message = await buildStageMessage({
+        stage: 'build',
+        specDir: 'context/spec/001-test',
+        workspace: dir,
+        specsDir: 'context/spec',
+        specText,
+      })
+      assert.match(message, /Прогресс: слайсы 0\/2, задачи 1\/3, FR 1, AC 2/)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   await test('prompt-cost: колонки, дельта к v1.5.0, отдельный блок новых, код 1 при пропаже файла', async () => {
