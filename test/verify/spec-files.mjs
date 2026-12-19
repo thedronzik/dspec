@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import os from 'node:os'
 import path from 'node:path'
 
-import { allTasksDone, createSpec, deriveStage, listSpecs, markSpecCompleted, stateForSpec } from '../../lib/state.js'
+import { allTasksDone, createSpec, deriveStage, listSpecs, stateForSpec } from '../../lib/state.js'
 import { checkReportCoverage, checkSpec, checkTasks } from '../../lib/checks.js'
 import { GOOD_SPEC, GOOD_TASKS } from './checks.mjs'
 import { completedMismatchWarning, missingAcceptArtifacts, stageWithReport } from '../../lib/index.js'
@@ -107,16 +107,6 @@ export async function run({
       assert.equal(await deriveStage(spec.specDir, { stage: 'working' }), 'working')
       // Старое approved читается как working.
       assert.equal(await deriveStage(spec.specDir, { stage: 'approved' }), 'working')
-    })
-
-  await test('markSpecCompleted: Status в спеке становится Completed', async () => {
-      const workspace = path.join(tmp, 'ws-mark')
-      await mkdir(workspace, { recursive: true })
-      const spec = await createSpec(workspace, 'context/spec', 'Приёмка', '# {{TOPIC}}')
-      const file = path.join(spec.specDir, 'functional-spec.md')
-      await writeFile(file, '# Спека\n\n- **Status:** Draft\n\nAC-001 — When a, then b.')
-      assert.equal(await markSpecCompleted(spec.specDir), true)
-      assert.match(await readFile(file, 'utf8'), /- \*\*Status:\*\* Completed/)
     })
 
   await test('метаданные плагина: значок и локали объявлены и на месте', async () => {

@@ -166,14 +166,14 @@ export async function run({ test }) {
       assert.equal(out.kind, 'success', out.text)
       assert.match(out.text, /Спека закрыта/)
       const spec = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
-      assert.match(spec, /Status:\**\s*Completed/)
+      assert.doesNotMatch(spec, /Status:\**\s*Completed/)
       const report = await readFile(path.join(specDir, 'verification-report.md'), 'utf8')
       assert.match(report, /Принято с замечаниями.*AC-002/)
       const acceptedState = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
+      assert.equal(acceptedState.stage, 'done')
+      assert.equal(typeof acceptedState.acceptedAt, 'string')
       assert.deepEqual(acceptedState.acceptanceDebt, ['AC-002: NOT TESTED'])
-      // AC-004, AC-005: правка после приёмки переводит спеку в draft (FR-003:
-      // пока идёт правка, стадии ready словом нет), снимает Status: Completed и
-      // помечает отчёт устаревшим. В draft `ready` — только пересчёт по файлам.
+      // AC-004, AC-005: правка возвращает draft, снимает Status: Completed и метит отчёт устаревшим.
       const reopened = await handler({
         rawInput: 'поправить AC-001',
         agent: { session: { header: { cwd: dir } }, followup: async () => true },
@@ -192,7 +192,7 @@ export async function run({ test }) {
       assert.equal(typeof state.approvalHash === 'undefined' || state.approvalHash !== null, true)
       // Стадию после правки решает пересчёт по файлам (FR-003), а не слово команды:
       // отчёт устарел — работы ждут новой проверки, а не приёмки.
-      assert.ok(['draft', 'review'].includes(state.stage), state.stage)
+      assert.equal(state.stage, 'ready')
       // Отчёт свежее отметки — снова review: доказательство не потерялось.
       const fresh = { ...state, reportStaleAt: new Date(Date.now() - 60_000).toISOString() }
       assert.equal(await deriveStage(specDir, fresh), 'review')
@@ -314,7 +314,7 @@ export async function run({ test }) {
   // строится по стадии спеки, документный `Status` в неё не попадает.
   const assertQuote = async (delivered) => {
     assert.match(delivered, /◆ 001-demo · working · Экспорт/)
-    assert.equal((delivered.match(/> ◆ /g) ?? []).length, 1, 'строка со стадией одна')
+      assert.equal((delivered.match(/◆ 001-demo/g) ?? []).length, 1, 'строка со стадией одна')
     assert.doesNotMatch(delivered, /\\n> \*\*(stage|status|progress)\*\*/)
     const source = await readFile(new URL('../../lib/run-stage.js', import.meta.url), 'utf8')
     const quoteAt = source.indexOf('specQuote: formatSpecQuote({')
@@ -361,7 +361,7 @@ export async function run({ test }) {
       assert.match(delivered, /Этап build/)
       await assertQuote(delivered)
       // FR-002: проблемы проверок видны в цитате строкой errors с причиной.
-      assert.match(delivered, /\\n> \*\*errors\*\* \d+ — /)
+      assert.match(delivered, /\\n> - [^\\]*\*\*errors:\*\* \d+ — /)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

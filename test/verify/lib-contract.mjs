@@ -108,9 +108,10 @@ export async function run({ test }) {
     // и в спеке 025 (страницы попапа: `page`/`setPage`, общая шапка «назад ·
     // заголовок», шестерёнка в шапке вместо раздела настроек в списке действий,
     // страница настроек карточками с сегментами, полем «−/+» и подсказкой «ⓘ»
-    // на `aria-describedby`, FR-001…FR-004).
+    // на `aria-describedby`, FR-001…FR-004) и в спеке 026 (FAIL-тон чипа,
+    // снятие accept с основной кнопки, reportStatuses, FR-002).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, 'eb07501db96d3387f83b30ea2ee127279bd22a4ddffc9abf60b9b9fead2436ca', 'client.js изменён вне приёмки спеки')
+    assert.equal(digest, '9ef01c67a54917ddcc475cb9243b5d10db8317f9d00ffa0487e253a987e450a2', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')

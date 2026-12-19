@@ -336,7 +336,7 @@ export async function run({ test, tmp }) {
     const variableParts = {
       plan: [['Тема: **ТЕМА-МЕТКА**']],
       build: [['Тема: **ТЕМА-МЕТКА**']],
-      verify: [['Тема: **ТЕМА-МЕТКА**'], ['# Verification Report: ТЕМА-МЕТКА', `- **Date:** ${date}`]],
+      verify: [['Тема: **ТЕМА-МЕТКА**'], ['# Verification Report: ТЕМА-МЕТКА']],
     }
     // Маркер конца стабильного тела этапа: последняя его строка.
     const bodyEnd = {

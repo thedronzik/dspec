@@ -181,14 +181,14 @@ export async function run({ test }) {
       assert.equal('scenario' in snapshot, false, `scenario на стадии ${stage}`)
       assert.equal('status' in snapshot, false, `status на стадии ${stage}`)
       assert.equal(snapshot.status, undefined)
-      for (const key of ['ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates', 'project', 'sessionName', 'lastCommand', 'report', 'warnings']) {
+      for (const key of ['ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates', 'project', 'sessionName', 'lastCommand', 'report', 'reportStatuses', 'warnings']) {
         assert.ok(key in snapshot, `statusPayload: нет ключа ${key}`)
       }
     }
     // Набор ключей ровно такой: лишний словарь статусов в контракт не вернулся.
     assert.deepEqual(Object.keys(statusPayload({})), [
       'ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates',
-      'project', 'sessionName', 'lastCommand', 'report', 'warnings',
+      'project', 'sessionName', 'lastCommand', 'report', 'reportStatuses', 'warnings',
     ])
     // Старые значения приводятся к пяти стадиям, неизвестное — draft.
     assert.equal(statusPayload({ stage: 'approved' }).stage, 'working')
@@ -203,8 +203,8 @@ export async function run({ test }) {
       topic: 'панель статуса',
       next: '/dspec build',
     })
-    assert.match(quote, /^> ◆ 006-ui · ready · панель статуса$/m)
-    assert.match(quote, /^> \*\*next\*\* \/dspec build$/m)
+    assert.match(quote, /^> - \*\*◆ 006-ui · ready · панель статуса\*\*$/m)
+    assert.match(quote, /^> - ▶ \*\*next:\*\* \/dspec build$/m)
     assert.ok(!quote.includes('<'), 'цитата без HTML')
     assert.doesNotMatch(quote, /\*\*status\*\*|\*\*stage\*\*|\*\*progress\*\*/, 'второго слова состояния и прогресса нет')
     // Порядок строк фиксирован: цитату копируют в конец ответа целиком.
@@ -220,18 +220,18 @@ export async function run({ test }) {
       warnings: ['одобрение устарело', 'ещё одна'],
       note: '■ build: blocked — незакрытые задачи T-045',
     })
-    assert.match(full, /^> ◆ 006-ui · review · панель$/m)
-    assert.match(full, /^> \*\*errors\*\* 2 — tasks\.md: слайс «схема» без тест-задачи \(\+1\)$/m)
-    assert.match(full, /^> \*\*gates\*\* G1 approved 2026-12-05 · G2 not open$/m)
-    assert.match(full, /^> \*\*next\*\* \/dspec accept — принять результат и закрыть$/m)
-    assert.match(full, /^> \*\*warnings\*\* одобрение устарело \(\+1\)$/m)
-    assert.match(full, /^> ■ build: blocked — незакрытые задачи T-045$/m)
+    assert.match(full, /^> - \*\*◆ 006-ui · review · панель\*\*$/m)
+    assert.match(full, /^> - ⛔ \*\*errors:\*\* 2 — tasks\.md: слайс «схема» без тест-задачи \(\+1\)$/m)
+    assert.match(full, /^> - 🚦 \*\*gates:\*\* G1 approved 2026-12-05 · G2 not open$/m)
+    assert.match(full, /^> - ▶ \*\*next:\*\* \/dspec accept — принять результат и закрыть$/m)
+    assert.match(full, /^> - ⚠️ \*\*warnings:\*\* одобрение устарело \(\+1\)$/m)
+    assert.match(full, /^> - ■ build: blocked — незакрытые задачи T-045$/m)
     assert.ok(full.trimEnd().endsWith('■ build: blocked — незакрытые задачи T-045'), 'итог — последняя строка цитаты')
     // Без темы строка `◆` не наращивает разделитель: печатаются спека и стадия.
-    assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft' }), /^> ◆ 001-a · draft$/m)
-    assert.match(formatSpecQuote({ spec: '001-a', stage: 'done' }), /^> ◆ 001-a · done$/m)
+    assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft' }), /^> - \*\*◆ 001-a · draft\*\*$/m)
+    assert.match(formatSpecQuote({ spec: '001-a', stage: 'done' }), /^> - \*\*◆ 001-a · done\*\*$/m)
     // Старое имя стадии в цитате печатается уже в новой модели.
-    assert.match(formatSpecQuote({ spec: '001-a', stage: 'completed' }), /^> ◆ 001-a · done$/m)
+    assert.match(formatSpecQuote({ spec: '001-a', stage: 'completed' }), /^> - \*\*◆ 001-a · done\*\*$/m)
 
     const payload = statusPayload({
       spec: '006-ui',
@@ -270,7 +270,7 @@ export async function run({ test }) {
       specQuote: quote,
     })
     assert.match(message, /◆ 006-ui · ready · панель статуса/)
-    assert.match(message, /\*\*next\*\* \/dspec build/)
+    assert.match(message, /\*\*next:\*\* \/dspec build/)
   })
 
   await test('status-ui: no-store и новый снимок после смены state.json', async () => {

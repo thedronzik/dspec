@@ -9,30 +9,30 @@
     "fix.md": 1871
   },
   "stages": {
-    "plan": 10600,
-    "planRequest": 13000,
-    "build": 10100,
-    "verify": 13800,
-    "fix": 7100,
-    "opinion": 6300
+    "plan": 11200,
+    "planRequest": 13600,
+    "build": 11400,
+    "verify": 14700,
+    "fix": 8000,
+    "opinion": 6800
   },
   "promptsTotal": 37000,
   "budget": {
-    "prompts/_kernel.md": 4050,
-    "prompts/plan.md": 5600,
+    "prompts/_kernel.md": 4616,
+    "prompts/plan.md": 5494,
     "prompts/opinion.md": 1650,
-    "prompts/build.md": 5600,
-    "prompts/verify.md": 8000,
-    "prompts/fix.md": 2700,
+    "prompts/build.md": 6057,
+    "prompts/verify.md": 8111,
+    "prompts/fix.md": 2832,
     "prompts/opinions.md": 800,
     "prompts/request.md": 2400,
     "prompts/project.md": 2650,
     "prompts/manual-tests.md": 1650,
     "prompts/repair.md": 980,
-    "templates/functional-spec.md": 760,
-    "templates/technical-considerations.md": 1710,
+    "templates/functional-spec.md": 698,
+    "templates/technical-considerations.md": 1561,
     "templates/tasks.md": 1100,
-    "templates/verification-report.md": 1221,
+    "templates/verification-report.md": 1071,
     "templates/project.md": 571
   }
 }

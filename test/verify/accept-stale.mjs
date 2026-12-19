@@ -13,7 +13,7 @@ import path from 'node:path'
 
 import { apply } from '../../lib/index.js'
 import { artifactsHash, approvalIsStale, completedMismatchWarning, invalidateStaleApproval } from '../../lib/approval.js'
-import { deriveStage, markSpecCompleted, readSpecState, reportIsFresh, stageFromFiles, writeSpecState } from '../../lib/state.js'
+import { deriveStage, readSpecState, reportIsFresh, stageFromFiles, writeSpecState } from '../../lib/state.js'
 import { buildStep } from '../../lib/router.js'
 import { GOOD_SPEC, specWithFrs } from './checks.mjs'
 
@@ -96,9 +96,10 @@ export async function run({ test }) {
       const approved = await artifactsHash(specDir)
       const state = { stage: 'review', approvalHash: approved }
       assert.equal(await approvalIsStale(specDir, state), false)
-      // AC-001: приёмка пишет Status: Completed — отпечаток тот же, Г1 жив.
-      assert.equal(await markSpecCompleted(specDir), true)
-      assert.match(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\*\* Completed/)
+      // AC-001/FR-001 спеки 026: приёмка больше не пишет Status: в markdown —
+      // отпечаток тот же, Г1 жив.
+      const beforeMark = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
+      assert.equal(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), beforeMark)
       assert.equal(await artifactsHash(specDir), approved, 'Status: попал в отпечаток')
       assert.equal(await approvalIsStale(specDir, state), false)
       // Обратная правка статуса (правка после приёмки) тоже не меняет объём.
@@ -152,7 +153,7 @@ export async function run({ test }) {
       const fresh = await host.run(dir, 'accept')
       assert.equal(fresh.kind, 'success', fresh.text)
       assert.match(fresh.text, /Спека закрыта/)
-      assert.match(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\*\* Completed/)
+      assert.doesNotMatch(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\*\* Completed/)
       const done = await readSpecState(specDir)
       assert.equal(done.stage, 'done')
       assert.equal(typeof done.acceptedAt, 'string', 'acceptedAt не записан в state.json спеки')
@@ -163,8 +164,8 @@ export async function run({ test }) {
       assert.equal(fixed.kind, 'success', fixed.text)
       const afterFix = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
       assert.equal('approvalHash' in afterFix, false, `отпечаток вернулся с диска: ${JSON.stringify(afterFix)}`)
-      // Дата приёмки — история: правка её не стирает (контракт quote.mjs).
-      assert.equal(afterFix.acceptedAt, done.acceptedAt, 'дата приёмки потерялась')
+      // Спека 026, AC-003: правка сбрасывает и дату приёмки.
+      assert.equal('acceptedAt' in afterFix, false, 'acceptedAt не сброшен правкой')
       // То же у сброса устаревшего одобрения: ни отпечатка, ни приёмки.
       await writeSpecState(specDir, {
         stage: 'working', approvedAt: '2026-12-05T09:00:00.000Z', acceptedAt: '2026-12-05T10:00:00.000Z', approvalHash: 'deadbeefdeadbeef',
@@ -331,15 +332,15 @@ export async function run({ test }) {
       await writeFile(path.join(specDir, 'verification-report.md'), '# Verification Report\n')
       assert.equal((await payload()).checks, '')
       // AC-005: done без содержательных правок — без «одобрение устарело».
-      await markSpecCompleted(specDir)
       const acceptedAt = new Date().toISOString()
       await writeSpecState(specDir, { stage: 'done', acceptedAt, approvedAt: acceptedAt, approvalHash: await artifactsHash(specDir) })
       const done = await payload()
       assert.equal(done.stage, 'done')
       assert.equal(done.warnings.some((warning) => /одобрение устарело/.test(warning)), false, done.warnings.join('; '))
       assert.equal(done.gates.gate1, 'approved', `gate1: ${JSON.stringify(done)}`)
-      // AC-015 (FR-007): Status: Completed без acceptedAt — предупреждение, stage done.
-      await writeSpecState(specDir, { stage: 'done', approvalHash: await artifactsHash(specDir) })
+      // AC-015 (FR-007): legacy Status: Completed без state-решения — предупреждение, stage done.
+      await writeFile(path.join(specDir, 'functional-spec.md'), `${GOOD_SPEC}\n\n- **Status:** Completed\n`)
+      await writeFile(path.join(specDir, 'state.json'), '{}\n')
       const byArtifact = await payload()
       assert.equal(byArtifact.stage, 'done')
       assert.equal(byArtifact.warnings.some((warning) => /закрыто по артефакту без отметки приёмки/.test(warning)), true, byArtifact.warnings.join('; '))
@@ -381,7 +382,8 @@ export async function run({ test }) {
       )
       const out = await commandHost([], 'q').run(dir, 'accept')
       assert.equal(out.kind, 'success', out.text)
-      assert.match(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\**\s*Completed/)
+      assert.doesNotMatch(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\**\s*Completed/)
+      assert.equal((await readSpecState(specDir)).stage, 'done')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

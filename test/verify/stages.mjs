@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { allTasksDone, createSpec, deriveStage, markSpecCompleted, specFiles, STAGES, stageFromFiles, stateForSpec } from '../../lib/state.js'
+import { allTasksDone, createSpec, deriveStage, specFiles, STAGES, stageFromFiles, stateForSpec } from '../../lib/state.js'
 import { DEFAULTS, nextStepFor, stageWithReport } from '../../lib/index.js'
 import { contextSectionText } from '../../lib/router.js'
 import { createCommandContext } from '../../lib/commands/context.js'
@@ -132,7 +132,7 @@ export async function run({ test, tmp }) {
     assert.equal(stageWithReport('working', true, allTasksDone(tasksText)), 'review')
   })
 
-  await test('done: состояние решения сильнее текста спеки, accept ставит Completed', async () => {
+  await test('done: состояние решения сильнее текста спеки, markdown не переписывается', async () => {
     const workspace = path.join(tmp, 'ws-stages-done')
     await mkdir(workspace, { recursive: true })
     const spec = await createSpec(workspace, 'context/spec', 'Закрытая спека', '# {{TOPIC}}')
@@ -143,10 +143,9 @@ export async function run({ test, tmp }) {
     assert.equal(await deriveStage(spec.specDir, { stage: 'completed' }), 'done')
     assert.equal(await deriveStage(spec.specDir, {}), 'draft')
     assert.equal(nextStepFor('done').step, 'done')
-    // Приёмка (accept) ставит Status: Completed в артефакте и отдаёт done.
-    assert.equal(await markSpecCompleted(spec.specDir), true)
-    assert.match(await readFile(specFile, 'utf8'), /Status:\**\s*Completed/)
-    assert.equal(await deriveStage(spec.specDir, {}), 'done')
+    // Приёмка больше не переписывает markdown: статус живёт только в state.json.
+    assert.match(await readFile(specFile, 'utf8'), /Status:\**\s*Draft/)
+    assert.equal(await deriveStage(spec.specDir, {}), 'draft')
   })
 
   await test('ready без плана: draft и подсказка называет недостающий артефакт (FR-001 спеки 023)', async () => {

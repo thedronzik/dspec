@@ -53,6 +53,8 @@ window.__ModuleLoader__.load({
       'dot.hint.active': 'стадия: идут работы',
       'dot.hint.done': 'стадия: закрыто',
       'dot.hint.error': 'нет данных',
+      'dot.hint.fail': 'стадия: FAIL',
+      'dot.hint.openAcs': 'стадия: есть незакрытые AC',
       'warnings': 'Предупреждения',
       'warnings.more': 'ещё',
       'action.session': 'сессия',
@@ -135,6 +137,8 @@ window.__ModuleLoader__.load({
       'dot.hint.active': 'stage: in progress',
       'dot.hint.done': 'stage: closed',
       'dot.hint.error': 'no data',
+      'dot.hint.fail': 'stage: FAIL',
+      'dot.hint.openAcs': 'stage: open ACs',
       'warnings': 'Warnings',
       'warnings.more': 'more',
       'action.session': 'session',
@@ -351,6 +355,14 @@ window.__ModuleLoader__.load({
         sessionName: typeof source.sessionName === 'string' ? source.sessionName : '',
         lastCommand: typeof source.lastCommand === 'string' ? source.lastCommand : '',
         report: typeof source.report === 'string' ? source.report : '',
+        reportStatuses: {
+          fail: Array.isArray(source.reportStatuses?.fail)
+            ? source.reportStatuses.fail.filter((item) => typeof item === 'string' && item.trim() !== '')
+            : [],
+          notTested: Array.isArray(source.reportStatuses?.notTested)
+            ? source.reportStatuses.notTested.filter((item) => typeof item === 'string' && item.trim() !== '')
+            : [],
+        },
         // Режим обсуждения: действующий режим спеки и роли списком id (FR-004).
         opinions: source.opinions === 'on' || source.opinions === 'auto' ? source.opinions : 'off',
         roles: Array.isArray(source.roles) ? source.roles.filter((role) => typeof role === 'string') : [],
@@ -575,6 +587,9 @@ window.__ModuleLoader__.load({
       const hasSpec = data.spec !== ''
       const discuss = discussModel(data, t)
       const gates = gateText(data.gates, t)
+      const reportStatuses = data.stage === 'done' ? { fail: [], notTested: [] } : data.reportStatuses
+      const failAcs = reportStatuses.fail
+      const openAcs = failAcs.length > 0 || reportStatuses.notTested.length > 0
       const warnings = data.warnings.slice(0, 2)
       // Предупреждение про PROJECT.md не прячем за «ещё»: рядом с ним иконка.
       if (!warnings.some((warning) => warning.includes('PROJECT.md'))) {
@@ -584,14 +599,16 @@ window.__ModuleLoader__.load({
       // Строка проверок — тоже предупреждение, но не вытесняет первые два.
       if (data.checks !== '') warnings.push(`${t('label.checks')}: ${data.checks}`)
       const shownWarnings = warnings.filter((warning) => data.warnings.includes(warning)).length
-      const tone = stageTone(data.stage, stale === true)
+      const tone = stageTone(data.stage, stale === true || failAcs.length > 0)
       const shape = stageShape(data.stage)
       // Устаревшее одобрение и сбой опроса красят подписи гейтов в ошибку (FR-003).
       const approvalStale = data.warnings.some((warning) => warning.startsWith('одобрение устарело'))
       // Без активной спеки строка действий — только выбор: переключиться на
       // существующую спеку или создать новую. Командам стадии (build/accept/
       // status) без спеки нечего адресовать.
-      const primary = hasSpec ? (PRIMARY_BY_STAGE[data.stage] ?? 'status') : 'newSpec'
+      const primary = hasSpec
+        ? (data.stage === 'review' && openAcs ? (data.report !== '' ? 'report' : 'status') : (PRIMARY_BY_STAGE[data.stage] ?? 'status'))
+        : 'newSpec'
       const actions = hasSpec
         ? [
           { key: 'session', label: t('action.session'), kind: 'session', disabled: options?.canStartSession !== true },
@@ -610,6 +627,10 @@ window.__ModuleLoader__.load({
       if (hasSpec && data.report !== '') {
         actions.push({ key: 'report', label: t('action.report'), line: `@${data.report}`, kind: 'command' })
       }
+      if (hasSpec && data.stage === 'review' && openAcs) {
+        const accept = actions.find((action) => action.key === 'accept')
+        if (accept !== undefined) accept.disabled = true
+      }
       return {
         header: {
           name: 'dspec',
@@ -618,7 +639,9 @@ window.__ModuleLoader__.load({
           stage: hasSpec ? data.stage : '',
           tone,
           shape,
-          hint: dotHint(tone, shape, t),
+          hint: failAcs.length > 0
+            ? `${t('dot.hint.fail')}: ${failAcs.join(', ')}`
+            : (data.stage === 'review' && openAcs ? t('dot.hint.openAcs') : dotHint(tone, shape, t)),
           stale,
         },
         hasSpec,

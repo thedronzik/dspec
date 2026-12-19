@@ -1,9 +1,5 @@
 # Verification Report: {{TOPIC}}
 
-- **Spec:** `{{ID}}-{{SLUG}}`
-- **Date:** {{DATE}}
-- **Status:** In Progress
-
 ---
 
 ## 1. Acceptance criteria

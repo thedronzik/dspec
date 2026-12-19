@@ -1,8 +1,6 @@
 # Technical Specification: {{TOPIC}}
 
 - **Functional Specification:** `{{ID}}-{{SLUG}}/functional-spec.md`
-- **Status:** Draft
-- **Created:** {{DATE}}
 
 ---
 

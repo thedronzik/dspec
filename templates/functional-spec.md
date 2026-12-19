@@ -1,8 +1,5 @@
 # Functional Specification: {{TOPIC}}
 
-- **Status:** Draft
-- **Created:** {{DATE}}
-- **Spec:** {{ID}}-{{SLUG}}
 {{SOURCE_LINE}}
 
 ---
@@ -39,4 +36,4 @@ _Контекст, зачем это нужно и как измерим усп�
 
 ## Change Log
 
-- {{DATE}} — спека создана.
+- Спека создана.

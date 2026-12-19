@@ -13,7 +13,6 @@ import {
   allTasksDone,
   createSpec,
   deriveStage,
-  markSpecCompleted,
   migrateSpecState,
   normalizeStage,
   STAGES,

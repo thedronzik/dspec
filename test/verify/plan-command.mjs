@@ -87,7 +87,7 @@ export async function run({ test }) {
       assert.doesNotMatch(printed, /Тема: \*\*001-demo\*\*/)
       assert.doesNotMatch(printed, /Аргументы: 001-demo/)
       // Стадия в цитате — реальная: draft, а не «каталог не найден».
-      assert.match(printed, /> ◆ 001-demo · draft · Тема для плана/)
+      assert.match(printed, /> - \*\*◆ 001-demo · draft · Тема для плана\*\*/)
       assert.doesNotMatch(printed, /functional-spec\.md: нет файла functional-spec\.md/)
     } finally {
       await rm(dir, { recursive: true, force: true })
@@ -129,7 +129,7 @@ export async function run({ test }) {
       assert.match(printed, /# Этап plan/)
       assert.match(printed, /## Чего не хватает\n- technical-considerations\.md — нет файла\n- tasks\.md — нет файла\n/)
       // Стадия цитаты — реальная: путь до runStage доходит абсолютным.
-      assert.match(printed, /> ◆ 001-demo · draft · Экспорт/)
+      assert.match(printed, /> - \*\*◆ 001-demo · draft · Экспорт\*\*/)
       // AC-004: аргумент — замечание к плану, а не новая спека. Тема — из
       // `functional-spec.md` («Экспорт»), а не имя каталога: runStage получает
       // абсолютный путь и читает тему по нему.
@@ -182,7 +182,7 @@ export async function run({ test }) {
       assert.equal(host.delivered.length, 1, 'opinion не отправлен')
       const printed = promptText(host.delivered[0])
       assert.match(printed, /# Этап opinion/)
-      assert.match(printed, /> ◆ 001-demo · ready · Экспорт/)
+      assert.match(printed, /> - \*\*◆ 001-demo · ready · Экспорт\*\*/)
       assert.equal((await stateOnDisk(specDir)).stage, undefined, 'opinion записал стадию')
       assert.equal(await deriveStage(specDir, {}), 'ready')
     } finally {

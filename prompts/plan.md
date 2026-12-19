@@ -43,12 +43,16 @@
    `[NEEDS CLARIFICATION: …]`.
 3. Заполни по структуре:
 
-**`functional-spec.md`** — `# Functional Specification: {{TOPIC}}`, `Status: Draft`,
+**`functional-spec.md`** — `# Functional Specification: {{TOPIC}}`,
 «Why» (2–3 предложения), `FR-001…` (пользовательское поведение, без технологий),
 у каждого `AC-001` в форме «When …, then …», In-Scope / Out-of-Scope, Change Log.
 
 **`technical-considerations.md`** — подход, данные, контракты API (`METHOD /path`),
 затронутые файлы, риски, стратегия тестов; в каждом разделе `FR-*`. Без полного кода.
+Гипотезы помечай «гипотеза» и проверяй по коду; непроверенное — не факт.
+
+Служебные поля `Status`, `Created`, `Spec`, `Date` и даты в Change Log в артефакты
+не добавляй: стадию и даты хранит `state.json` каталога спеки.
 
 **`tasks.md`** — слайсы `- [ ] **Slice N: название и результат [FR-…]**`, под ними
 `- [ ] T-NNN — что сделать [Agent: coder]`; в каждом слайсе тест-задача. Слайс —

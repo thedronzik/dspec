@@ -14,7 +14,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { artifactsHash, invalidateStaleApproval } from '../../lib/approval.js'
-import { deriveStage, markSpecCompleted, readSpecState, stageFromFiles, writeSpecState } from '../../lib/state.js'
+import { deriveStage, readSpecState, stageFromFiles, writeSpecState } from '../../lib/state.js'
 import { GOOD_SPEC } from './checks.mjs'
 import { commandHost, panelHost, workspaceWithSpec, writePlan } from './accept-stale.mjs'
 
@@ -110,12 +110,12 @@ export async function run({ test }) {
     }
   })
 
-  await test('F: сброс одобрения у done возвращает Status: Draft', async () => {
+  await test('F: сброс одобрения у done не переписывает markdown', async () => {
     const { dir, specDir } = await workspaceWithSpec('dspec-021-done-reset-')
     try {
       await writePlan(specDir, { tasksDone: true })
       await writeFile(path.join(specDir, 'verification-report.md'), '# Отчёт\n')
-      await markSpecCompleted(specDir)
+      const beforeText = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
       await writeSpecState(specDir, {
         stage: 'done', approvedAt: '2026-12-05T09:00:00.000Z', acceptedAt: '2026-12-05T10:00:00.000Z', approvalHash: await artifactsHash(specDir),
       })
@@ -125,9 +125,9 @@ export async function run({ test }) {
         workspace: dir, stateFile: '.dspec/state.json', specDir, state: await readSpecState(specDir),
       })
       assert.equal(reset, true)
-      // Артефакт не держит done: иначе панель предупредила бы про закрытие без приёмки.
+      // Markdown не переписывается: состояние done снято в state.json.
       const text = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
-      assert.match(text, /Status:\*\* Draft/, text.slice(-80))
+      assert.equal(text, beforeText)
       assert.doesNotMatch(text, /Status:\*\* Completed/)
       assert.notEqual(await deriveStage(specDir, await readSpecState(specDir)), 'done')
       // Тот же снимок панели: предупреждения нет.

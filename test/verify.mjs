@@ -48,6 +48,11 @@ import { run as runPanelModel } from './verify/panel-model.mjs'
 import { run as runPanelStages } from './verify/panel-stages.mjs'
 import { run as runSpecListStage } from './verify/spec-list-stage.mjs'
 import { run as runSelf } from './verify/self.mjs'
+import { run as runSlice1026 } from './verify/slice1-026.mjs'
+import { run as runSlice2026 } from './verify/slice2-026.mjs'
+import { run as runSlice3026 } from './verify/slice3-026.mjs'
+import { run as runSlice4026 } from './verify/slice4-026.mjs'
+import { run as runSlice5026 } from './verify/slice5-026.mjs'
 
 let passed = 0
 const failures = []
@@ -101,6 +106,11 @@ await runPanelModel({ test, tmp })
 await runPanelStages({ test })
 await runSpecListStage({ test, tmp })
 await runSelf({ test, tmp })
+await runSlice1026({ test, tmp })
+await runSlice2026({ test, tmp })
+await runSlice3026({ test })
+await runSlice4026({ test })
+await runSlice5026({ test })
 
 await rm(tmp, { recursive: true, force: true })
 

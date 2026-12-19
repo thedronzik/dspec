@@ -74,10 +74,10 @@ async function tempWorkspace(prefix) {
 export async function run({ test }) {
   await test('AC-001: стадия ровно один раз — в первой строке `◆` вместе с темой', () => {
     const quote = quoted()
-    assert.match(quote.split('\n')[0], /^> ◆ 016-quote · ready · правка цитаты в конце ответа$/)
+    assert.match(quote.split('\n')[0], /^> - \*\*◆ 016-quote · ready · правка цитаты в конце ответа\*\*$/)
     // Слово стадии в цитате одно: второй подписи состояния нет.
     assert.equal((quote.match(/ready/g) ?? []).length, 1, 'стадия напечатана повторно')
-    assert.equal((quote.match(/> ◆ /g) ?? []).length, 1, 'строка ◆ не одна')
+    assert.equal((quote.match(/◆/g) ?? []).length, 1, 'строка ◆ не одна')
     assert.doesNotMatch(quote, /\*\*status\*\*|\*\*stage\*\*/, 'вторая сущность состояния вернулась')
   })
 
@@ -94,30 +94,30 @@ export async function run({ test }) {
 
   await test('AC-003: гейты и next на месте; без данных строк нет', () => {
     const quote = quoted()
-    assert.match(quote, /^> \*\*gates\*\* G1 not approved · G2 not open$/m)
-    assert.match(quote, /^> \*\*next\*\* \/dspec build — проверить артефакты и начать работы$/m)
+    assert.match(quote, /^> - 🚦 \*\*gates:\*\* G1 not approved · G2 not open$/m)
+    assert.match(quote, /^> - ▶ \*\*next:\*\* \/dspec build — проверить артефакты и начать работы$/m)
     // Порядок строк фиксирован: ◆, gates, next — цитату копируют в ответ целиком.
-    assert.deepEqual(quote.split('\n').map((line) => line.split(' ')[1]), ['◆', '**gates**', '**next**'])
+    assert.deepEqual(quote.split('\n').map((line) => line.split(' ')[2]), ['**◆', '🚦', '▶'])
     // Нет гейтов и шага — нет и строк.
-    assert.doesNotMatch(formatSpecQuote({ spec: '001-a', stage: 'draft' }), /\*\*gates\*\*|\*\*next\*\*/)
+    assert.doesNotMatch(formatSpecQuote({ spec: '001-a', stage: 'draft' }), /\*\*gates:\*\*|\*\*next:\*\*/)
   })
 
   await test('AC-004: тема длиннее 60 символов обрезается многоточием', () => {
     const line = formatSpecQuote({ spec: '001-a', stage: 'draft', topic: 'о'.repeat(70) }).split('\n')[0]
-    const topic = line.split(' · ')[2]
+    const topic = line.slice(line.lastIndexOf(' · ') + 3, -2)
     assert.equal(topic.length, 60, 'тема не длиннее 60 символов вместе с многоточием')
     assert.ok(topic.endsWith('…'), 'тема обрезана многоточием')
-    assert.ok(line.endsWith(topic), 'цитата не перенесла остальные строки')
+    assert.ok(line.endsWith(`${topic}**`), 'цитата не перенесла остальные строки')
     // Короткая тема печатается целиком.
-    assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft', topic: 'кратко' }), /^> ◆ 001-a · draft · кратко$/m)
+    assert.match(formatSpecQuote({ spec: '001-a', stage: 'draft', topic: 'кратко' }), /^> - \*\*◆ 001-a · draft · кратко\*\*$/m)
   })
 
   await test('AC-005: ошибки — число, первая причина и (+K)', () => {
     const one = formatSpecQuote({ spec: '001-a', stage: 'draft', errors: ['functional-spec.md: AC-002 без формы When …'] })
-    assert.match(one, /^> \*\*errors\*\* 1 — functional-spec\.md: AC-002 без формы When …$/m)
+    assert.match(one, /^> - ⛔ \*\*errors:\*\* 1 — functional-spec\.md: AC-002 без формы When …$/m)
     assert.doesNotMatch(one, /\(\+/, 'одна причина — без счётчика остальных')
     const three = formatSpecQuote({ spec: '001-a', stage: 'draft', errors: ['первая', 'вторая', 'третья'] })
-    assert.match(three, /^> \*\*errors\*\* 3 — первая \(\+2\)$/m)
+    assert.match(three, /^> - ⛔ \*\*errors:\*\* 3 — первая \(\+2\)$/m)
   })
 
   await test('AC-006: без проблем строки errors нет, остальной состав не меняется', () => {
@@ -130,16 +130,16 @@ export async function run({ test }) {
 
   await test('AC-007: многострочная причина попадает в цитату одной строкой', () => {
     const quote = formatSpecQuote({ spec: '001-a', stage: 'draft', errors: ['tasks.md: слайс «x»\nне покрыт FR-001'] })
-    const errors = quote.split('\n').filter((line) => line.includes('**errors**'))
+    const errors = quote.split('\n').filter((line) => line.includes('**errors:**'))
     assert.equal(errors.length, 1, 'строка errors одна')
-    assert.match(errors[0], /^> \*\*errors\*\* 1 — tasks\.md: слайс «x» не покрыт FR-001$/)
+    assert.match(errors[0], /^> - ⛔ \*\*errors:\*\* 1 — tasks\.md: слайс «x» не покрыт FR-001$/)
   })
 
   await test('пустые данные: ни пустых строк, ни двойных « · »', () => {
     // Без данных цитата — одна строка со стадией draft по умолчанию.
-    assert.deepEqual(formatSpecQuote({}).split('\n'), ['> ◆ draft'])
+    assert.deepEqual(formatSpecQuote({}).split('\n'), ['> - **◆ draft**'])
     // Пустые спека, тема и шаг не оставляют висящего разделителя.
-    assert.deepEqual(formatSpecQuote({ spec: '001-a', stage: 'ready', topic: '  ' }).split('\n'), ['> ◆ 001-a · ready'])
+    assert.deepEqual(formatSpecQuote({ spec: '001-a', stage: 'ready', topic: '  ' }).split('\n'), ['> - **◆ 001-a · ready**'])
     for (const quote of [quoted(), formatSpecQuote({ spec: '001-a', stage: 'ready', topic: '  ' })]) {
       assert.doesNotMatch(quote, /\s·\s*$|\s·\s·/, 'двойной или висящий разделитель')
       assert.doesNotMatch(quote, /^> $/m, 'пустая строка цитаты')
@@ -331,12 +331,13 @@ export async function run({ test }) {
       await writeFile(path.join(dir, '.dspec', 'state.json'), JSON.stringify({ spec: '001-demo', stage: 'done', acceptedAt: '2026-12-05T10:00:00.000Z' }))
       const out = await host().run(dir, 'поправить AC-002')
       assert.equal(out.kind, 'success', out.text)
-      // Приёмка снята: Status в артефакте не Completed, дата приёмки сохранена,
-      // а стадию теперь решает пересчёт по файлам (FR-003), а не слово команды.
-      assert.doesNotMatch(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\**\s*Completed/)
+      // Спека 026: markdown статусом не переписывается; стадию решает state.json,
+      // отметка о переоткрытии (reportStaleAt) блокирует legacy Status: Completed.
+      assert.match(await readFile(path.join(specDir, 'functional-spec.md'), 'utf8'), /Status:\**\s*Completed/)
       const saved = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
-      assert.equal(saved.stage, 'draft')
-      assert.equal(saved.acceptedAt, '2026-12-05T10:00:00.000Z', 'дата приёмки не потерялась')
+      assert.equal(saved.stage, 'ready')
+      assert.equal(typeof saved.reportStaleAt, 'string')
+      assert.equal('acceptedAt' in saved, false, 'дата приёмки сброшена')
       // Отчёт в течение правки не обновлялся: пересчёт даёт ready (ждёт Г1).
       assert.equal(await deriveStage(specDir, saved), 'ready')
     } finally {

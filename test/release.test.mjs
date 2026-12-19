@@ -51,14 +51,24 @@ test('releaseProblems: нет записи / дубль / пустая', () => {
 test('acceptanceProblems: релиз только после приёмки', () => {
   const draft = '- **Status:** Draft\n'
   const completed = '- **Status:** Completed\n'
+  const accepted = '2026-12-19T10:00:00.000Z'
   assert.match(acceptanceProblems(undefined, completed).join('; '), /нет активной спеки/)
-  assert.deepEqual(acceptanceProblems({ spec: '001-demo', stage: 'done' }, completed), [])
+  // Решение о приёмке — stage done + acceptedAt в state.json; Status: в markdown не нужен.
+  assert.deepEqual(acceptanceProblems({ spec: '001-demo', stage: 'done', acceptedAt: accepted }, ''), [])
+  assert.deepEqual(acceptanceProblems({ spec: '001-demo', stage: 'done', acceptedAt: accepted }, draft), [])
   assert.match(acceptanceProblems({ spec: '001-demo' }, draft).join('; '), /не принята/)
   assert.match(acceptanceProblems({ spec: '001-demo' }, '').join('; '), /не принята/)
-  // Стадия done без Status: Completed в артефакте тоже не приёмка.
+  // Legacy: стадия done без acceptedAt + Status: Completed принимается как fallback.
+  assert.deepEqual(acceptanceProblems({ spec: '001-demo', stage: 'done' }, completed), [])
   assert.match(acceptanceProblems({ spec: '001-demo', stage: 'done' }, draft).join('; '), /не принята/)
+  // Legacy: Status: Completed без state-решения принимается как fallback.
+  assert.deepEqual(acceptanceProblems({ spec: '010-legacy' }, completed), [])
+  assert.deepEqual(acceptanceProblems({ spec: '010-legacy', stage: 'completed' }, completed), [])
+  // Явный stage не done перебивает старую строку Status: Completed.
+  assert.match(acceptanceProblems({ spec: '026-wip', stage: 'review', acceptedAt: accepted }, completed).join('; '), /не принята/)
+  assert.match(acceptanceProblems({ spec: '026-wip', stage: 'working', acceptedAt: accepted }, completed).join('; '), /не принята/)
   // «Принято с замечаниями» — не приёмка для релиза: долг блокирует тег.
-  const debt = { spec: '001-demo', stage: 'done', acceptanceDebt: ['AC-002: FAIL'] }
+  const debt = { spec: '001-demo', stage: 'done', acceptedAt: accepted, acceptanceDebt: ['AC-002: FAIL'] }
   assert.match(acceptanceProblems(debt, completed).join('; '), /принята с замечаниями.*AC-002/)
   assert.deepEqual(acceptanceProblems({ ...debt, acceptanceDebt: [] }, completed), [])
   assert.deepEqual(acceptanceProblems({ ...debt, acceptanceDebt: null }, completed), [])
@@ -128,18 +138,18 @@ test('releaseAcceptance: приёмка проверяется по катало
   assert.equal(picked.acceptedAt, '2026-12-06T09:00:00.000Z')
   assert.deepEqual(picked.problems, [])
 
-  // Принята 015, но Status: Completed в ЕЁ артефакте не стоит — гейт закрыт,
-  // даже если у старой 010 всё в порядке.
+  // Решение о приёмке 015 — из state.json; отсутствие Status: в markdown гейт не закрывает.
+  // А спека в review не принята, даже если в markdown остался старый Status: Completed.
   const broken = releaseAcceptance({
     state,
     specText: completed,
     specs: [
       { id: '010-old', state: { stage: 'done', acceptedAt: '2026-12-05T19:24:12.056Z' }, specText: completed },
-      { id: '015-new', state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z' }, specText: draft },
+      { id: '015-new', state: { stage: 'review', acceptedAt: '2026-12-06T09:00:00.000Z' }, specText: completed },
     ],
   })
-  assert.equal(broken.id, '015-new')
-  assert.match(broken.problems.join('; '), /015-new не принята/)
+  assert.equal(broken.id, '010-old')
+  assert.deepEqual(broken.problems, [])
 
   // Спека в review не принята: приёмочный гейт идёт к активной спеке из state.
   const fallback = releaseAcceptance({
@@ -173,6 +183,12 @@ test('releaseAcceptance: приёмка проверяется по катало
   })
   assert.equal(debt.source, 'catalog')
   assert.match(debt.problems.join('; '), /015-new принята с замечаниями.*AC-006/)
+  // Состояние done + acceptedAt принимается независимо от строки Status: в артефакте.
+  const stateOnly = releaseAcceptance({
+    state: undefined,
+    specs: [{ id: '015-new', state: { stage: 'done', acceptedAt: '2026-12-06T09:00:00.000Z' }, specText: draft }],
+  })
+  assert.deepEqual(stateOnly.problems, [])
 })
 
 test('bumpVersionBadge: version и changelog в шапке README', () => {
