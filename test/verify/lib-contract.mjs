@@ -109,9 +109,20 @@ export async function run({ test }) {
     // заголовок», шестерёнка в шапке вместо раздела настроек в списке действий,
     // страница настроек карточками с сегментами, полем «−/+» и подсказкой «ⓘ»
     // на `aria-describedby`, FR-001…FR-004) и в спеке 026 (FAIL-тон чипа,
-    // снятие accept с основной кнопки, reportStatuses, FR-002).
+    // снятие accept с основной кнопки, reportStatuses, FR-002) и в спеке 027
+    // (настройки — плоские строки, заголовки групп с числом,
+    // подсказка «ⓘ» в портале с tipPlacement, FR-001/FR-002), и в спеке 027
+    // Slice 7 (единая ширина, серый фон и линия шапки, заголовки блоков кнопок,
+    // кнопка detach, тултипы действий, регистр, FR-009…FR-014), и в Slice 9
+    // (FR-020: все страницы попапа 320px, настройки — одна колонка на 100%
+    // внутренней ширины попапа, без геометрии, AC-033/AC-034), и в Slice 10
+    // (FR-021: попап по левому краю триггера с зажимом 12px; половина фона — материал меню DSH:
+    // --dsw-menu-surface-fill + --dsw-menu-backdrop-filter, AC-035/AC-036), и в Slice 11
+    // (FR-020: все страницы 320px, настройки на всю ширину попапа, AC-033/AC-034),
+    // и в Slice 12 (FR-022: строка настройки grid `minmax(0,1fr) auto`, «ⓘ» сразу после
+    // названия, значение справа, подвал на всю ширину, AC-037).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, '9ef01c67a54917ddcc475cb9243b5d10db8317f9d00ffa0487e253a987e450a2', 'client.js изменён вне приёмки спеки')
+    assert.equal(digest, 'c44ce0895630b81662d3f1fbd8e67e1e80e8e5b1309ec3ce2d96539feb020be0', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')

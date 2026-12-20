@@ -83,13 +83,13 @@ export async function run({ test }) {
     assert.equal(model.actions.some((action) => action.key === 'settings'), false, 'настройки в ряду действий')
     assert.equal(model.actions.some((action) => action.kind === 'settings'), false)
     // Шестерёнка — кнопка шапки с aria-label из словаря.
-    const head = slice("h('div', { style: styles.popoverHead }", '// Список действий — его тело')
+    const head = slice("h('div', { className: 'dspec-popover-head', style: styles.popoverHead }", '// Список действий — его тело')
     assert.match(head, /className: 'dspec-gear'/)
     assert.match(head, /'aria-label': t\('action\.settings'\)/)
     assert.match(head, /onClick: \(\) => setPage\(/)
     // aria-label и подпись есть в обоих словарях, иконка — «⚙».
-    assert.equal(tRu('action.settings'), 'настройки')
-    assert.equal(tEn('action.settings'), 'settings')
+    assert.equal(tRu('action.settings'), 'Настройки')
+    assert.equal(tEn('action.settings'), 'Settings')
     assert.match(head, /\}, '⚙'\)/)
     // Шестерёнка первой в шапке: за ней точка, текст и закрытие.
     const gearAt = head.indexOf("className: 'dspec-gear'")
@@ -138,15 +138,29 @@ export async function run({ test }) {
     assert.match(bar, /if \(page !== 'actions'\) \{/)
     assert.match(bar, /setPage\('actions'\)\n(\s*)return/)
     assert.match(bar, /setOpen\(false\)\n(\s*)headRef\.current\?\.focus\(\)/)
-    const onKey = slice('const onKey = (event) => {', 'const onPointer = ')
+    // Спека 027: в InfoTip тоже есть `const onKey = (event) => {`, берём последний — обработчик SpecBar.
+    const anchors = [...source.matchAll(/const onKey = \(event\) => \{/g)]
+    assert.ok(anchors.length >= 2, 'нет обработчика Escape')
+    const onKeyStart = anchors[anchors.length - 1].index
+    const onKey = source.slice(onKeyStart, source.indexOf('const onPointer = ', onKeyStart))
     assert.ok(onKey.indexOf("page !== 'actions'") < onKey.indexOf('setOpen(false)'),
       'Escape закрывает попап раньше страницы')
     // Страница — состояние SpecBar, а не Popover: Escape её видит.
     assert.match(bar, /const \[page, setPage\] = React\.useState\('actions'\)/)
     assert.match(bar, /page, setPage \}\) : null/)
     // Подсказка «ⓘ» гасит свой Escape и не закрывает страницу (AC-013).
+    // Спека 027: Escape ловится на document в capture раньше обработчика
+    // SpecBar, закрывает только подсказку и гасит событие.
     const tip = slice('function InfoTip(', 'function ToggleControl(')
-    assert.match(tip, /event\.stopPropagation\?\.\(\)/)
+    assert.match(tip, /if \(event\.key !== 'Escape'\) return\s*\n\s*event\.preventDefault\?\.\(\)\s*\n\s*event\.stopPropagation\?\.\(\)\s*\n\s*hide\(\)/)
+    assert.match(tip, /document\.addEventListener\('keydown', onKey, true\)/)
+    assert.match(tip, /document\.removeEventListener\('keydown', onKey, true\)/)
+    // В SpecBar первым идёт обработчик Escape (в InfoTip свой такой же, но он в другом участке).
+    const specBarSection = specBar()
+    const specOnKeyStart = specBarSection.indexOf('const onKey = (event) => {')
+    assert.ok(specOnKeyStart >= 0, 'нет обработчика Escape страницы')
+    assert.match(specBarSection.slice(specOnKeyStart, specBarSection.indexOf('const onPointer = ', specOnKeyStart)), /if \(page !== 'actions'\) \{/)
+    assert.ok(specOnKeyStart < specBarSection.indexOf("document.addEventListener('keydown', onKey)"), 'Escape страницы слушается не в SpecBar')
     // Возврат к списку действий — без команд: ни `run`, ни `act` в onKey.
     assert.equal(onKey.includes('run('), false, 'Escape отправляет команду')
   })
@@ -207,8 +221,8 @@ export async function run({ test }) {
       assert.ok(ruKeys.includes(key), `нет ключа ${key}`)
     }
     // «Назад» — своя подпись страницы, общая для всех трёх страниц.
-    assert.equal(tRu('settings.back'), 'назад')
-    assert.equal(tEn('settings.back'), 'back')
+    assert.equal(tRu('settings.back'), 'Назад')
+    assert.equal(tEn('settings.back'), 'Back')
     // У списка действий заголовка нет: страница — это состояние, не надпись.
     const model = panel.popoverModel(panel.normalizePayload(PAYLOAD), tRu)
     assert.equal(model.pages.titles.actions, undefined)

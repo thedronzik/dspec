@@ -1,4 +1,5 @@
 .idea/
+.openidea/
 node_modules/
 *.log
 *.iml

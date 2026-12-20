@@ -171,15 +171,9 @@ export async function run({ test }) {
     assert.deepEqual(byKey.slicesPerRun.range, { min: 0, max: 99, step: 1 })
     assert.deepEqual(byKey.projectMaxBytes.range, { min: 1, max: 99_999, step: 1 })
     assert.equal(byKey.roles.range, null)
-    // 2–4 варианта — сегменты (AC-008), список `roles` — текстовое поле.
-    const controlOf = (item) => {
-      if (item.control === 'number' || item.control === 'text') return item.control
-      return item.allowed.length >= 2 && item.allowed.length <= 4 ? 'segments' : 'toggle'
-    }
-    assert.equal(controlOf(byKey.review), 'segments')
-    assert.equal(controlOf(byKey.regressionSlice), 'segments')
-    assert.equal(controlOf(byKey.slicesPerRun), 'number')
-    assert.equal(controlOf(byKey.roles), 'text')
+    assert.ok(byKey.review.allowed.length > 0)
+    assert.ok(byKey.slicesPerRun.range !== null)
+    assert.equal(byKey.roles.range, null)
   })
 
   await test('025/T-004: settings в снимке /dspec/api несут group, description, allowed, storage', async () => {
@@ -219,29 +213,27 @@ export async function run({ test }) {
   await test('025/T-006/AC-008…AC-013: карточки, сегменты, шаг, «убрать» и подсказка «ⓘ»', async () => {
     const clientSource = await readFile(new URL('../../client.js', import.meta.url), 'utf8')
     const client = clientSource.replace(/\r\n/g, '\n')
-    // Сегменты для 2–4 значений и поле с шагом для чисел — элементы формы.
-    assert.match(client, /function SegmentsControl/)
+    // Выпадающий список для перечислимых, шаг для чисел, поле для списка ролей.
+    assert.match(client, /function SelectControl/)
     assert.match(client, /function StepperControl/)
-    assert.match(client, /function ToggleControl/)
     assert.match(client, /function TextControl/)
     assert.match(client, /function SettingCard/)
     assert.match(client, /function InfoTip/)
-    // Сегменты пишут выбранный вариант, а не «следующий».
-    const segments = client.slice(client.indexOf('function SegmentsControl'), client.indexOf('function StepperControl'))
-    assert.match(segments, /run\(item\.line\(option\)\)/)
-    assert.match(segments, /'aria-pressed': option === item\.value/)
+    // Список пишет выбранный вариант, а наследование сбрасывает своё значение.
+    const select = client.slice(client.indexOf('function SelectControl'), client.indexOf('function SettingCard'))
+    assert.match(select, /run\(item\.line\(next\)\)/)
+    assert.match(select, /run\(item\.resetLine\)/)
+    assert.match(select, /__inherit__/)
     // Шаг: «−» и «+» с шагом из снимка, применение по Enter.
     const stepper = client.slice(client.indexOf('function StepperControl'), client.indexOf('function TextControl'))
     assert.match(stepper, /t\('settings\.decrease'\)/)
     assert.match(stepper, /t\('settings\.increase'\)/)
     assert.match(stepper, /base \+ delta \* item\.step/)
     assert.match(stepper, /event\.key !== 'Enter'/)
-    // «Убрать своё значение» — только при resettable (AC-009).
+    // «Сохранить глобально» пишет в `.dspec/config.json` командой.
     const card = client.slice(client.indexOf('function SettingCard'), client.indexOf('function SettingsPage'))
-    assert.match(card, /item\.resettable/)
-    assert.match(card, /run\(item\.resetLine\)/)
-    // «Сделать общим» пишет в `.dspec/config.json` командой (AC-010).
     assert.match(card, /run\(item\.commonLine\(item\.value\)\)/)
+    assert.match(card, /t\('settings\.makeCommon'\)/)
     // Вторая строка: область действия и вторичные действия.
     assert.match(card, /styles\.cardFoot/)
     assert.match(card, /item\.scopeLabel/)
@@ -249,18 +241,42 @@ export async function run({ test }) {
     const tip = client.slice(client.indexOf('function InfoTip'), client.indexOf('function ToggleControl'))
     assert.match(tip, /'aria-describedby': shown \? tipId : undefined/)
     assert.match(tip, /onFocus: \(\) => \{ setFocused\(true\); setOpen\(true\) \}/)
-    assert.match(tip, /onMouseEnter: \(\) => \{ setHovered\(true\); setOpen\(true\) \}/)
+    assert.match(tip, /onMouseEnter: \(\) => \{ cancelLeave\(\); setHovered\(true\); setOpen\(true\) \}/)
     assert.match(tip, /onBlur: \(\) => \{ setFocused\(false\)/)
-    assert.match(tip, /onMouseLeave: \(\) => \{ setHovered\(false\)/)
+    assert.match(tip, /onMouseLeave: \(\) => \{ scheduleLeave\(\) \}/)
     assert.match(tip, /event\.key !== 'Escape'/)
     assert.match(tip, /role: 'tooltip'/)
-    // Карточка стоит под строкой и не перекрывает элемент управления (AC-013).
-    assert.equal(panel.styles.infoCard.top, '100%')
-    assert.equal(panel.styles.infoCard.position, 'absolute')
+    // Спека 027 (AC-013): карточка в портале, fixed, координаты от кнопки
+    // через tipPlacement, не перекрывает кнопку и целиком в пределах окна.
+    assert.equal(panel.styles.infoCard.position, 'fixed')
+    assert.equal(panel.styles.infoCard.top, undefined, 'top приходит из tipPlacement')
+    assert.equal(panel.styles.infoCard.right, undefined, 'right приходит из tipPlacement')
     assert.ok(Number(panel.styles.infoCard.zIndex) > Number(panel.styles.popover.zIndex))
-    assert.equal(panel.styles.infoCard.maxWidth, '280px')
-    assert.equal(panel.styles.infoButton.width, '12px')
-    assert.equal(panel.styles.infoButton.height, '12px')
+    // FR-019/AC-032 (CR-002): ширина подсказки — 320px (не меньше 280px) в пределах окна, maxWidth не жмёт до 280.
+    assert.equal(panel.TIP_WIDTH, 320)
+    assert.equal(panel.styles.infoCard.maxWidth, undefined)
+    assert.equal(panel.styles.infoCard.width, undefined, 'ширина задаётся в InfoTip.measure, а не в стилях')
+    assert.equal(panel.styles.infoButton.width, '24px')
+    assert.equal(panel.styles.infoButton.height, '24px')
+    assert.match(tip, /createPortal\(card, document\.body\)/)
+    const inside = panel.tipPlacement({
+      button: { left: 760, top: 40, right: 772, bottom: 56, width: 12, height: 16 },
+      viewport: { width: 800, height: 600 }, width: 280, height: 90,
+    })
+    assert.equal(inside.position, 'fixed')
+    assert.ok(inside.left >= 8 && inside.left + inside.width <= 800 - 8, 'подсказка вышла за левую/правую границу окна')
+    assert.ok(inside.top >= 8 && inside.top + 90 <= 600 - 8, 'подсказка вышла за верх/низ окна')
+    assert.ok(inside.top >= 56 + 6, 'подсказка перекрывает кнопку')
+    const flipped = panel.tipPlacement({
+      button: { left: 760, top: 560, right: 772, bottom: 576, width: 12, height: 16 },
+      viewport: { width: 800, height: 600 }, width: 280, height: 90,
+    })
+    assert.ok(flipped.top + 90 <= 560 - 6, 'у нижней границы подсказка уходит над кнопку')
+    // Закрытие: уход курсора, потеря фокуса, Escape и прокрутка (AC-013).
+    assert.match(tip, /const scheduleLeave = \(\) => \{/)
+    assert.match(tip, /setTimeout\(\(\) => \{[\s\S]*?setHovered\(false\)[\s\S]*?if \(!focused\) setOpen\(false\)[\s\S]*?\}, 160\)/)
+    assert.match(tip, /onBlur: \(\) => \{ setFocused\(false\); if \(!hovered\) setOpen\(false\) \}/)
+    assert.match(tip, /window\.addEventListener\('scroll', onScroll, true\)/)
     // Текст подсказки: описание + «Допустимо» + «Хранится» (AC-011).
     const model = panel.popoverModel(panel.normalizePayload({
       spec: '025-demo',
@@ -271,12 +287,12 @@ export async function run({ test }) {
       }],
     }), tRu)
     const item = model.settings.items[0]
-    assert.match(item.tip, /^off — не запускать, advisory — записать вердикт\./m)
-    assert.match(item.tip, /Допустимо: off · advisory · blocking/)
-    assert.match(item.tip, /Хранится: спека/)
+    assert.equal(item.tip.purpose, 'off — не запускать, advisory — записать вердикт.')
+    assert.deepEqual([...item.tip.values.map((row) => row.value)], ['off', 'advisory', 'blocking'])
+    assert.match(item.tip.storage, /^Хранится: Персональное$/)
     assert.equal(item.group, 'Проверки и приёмка')
-    assert.equal(item.control, 'segments')
-    assert.equal(item.storageLabel, 'спека')
+    assert.equal(item.control, 'select')
+    assert.equal(item.storageLabel, 'Персональное')
     // Группы формы идут в порядке первого ключа (AC-007).
     assert.deepEqual([...model.settings.groups].map((group) => group.label), ['Проверки и приёмка'])
     // «Убрать своё значение» есть только у своего значения (AC-009).

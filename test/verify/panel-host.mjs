@@ -49,7 +49,7 @@ export async function run({ test }) {
     const client = await readFile(new URL('client.js', root), 'utf8')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /id: '@thedronzik\/dspec'/)
-    assert.match(client, /conversation\.composer\.dock/)
+    assert.match(client, /conversation\.input\.left/)
     assert.match(client, /id: 'dspec-status'/)
     assert.match(client, /\/dspec\/api/)
     // Действия идут через композер, id сессии в панель не попадает.

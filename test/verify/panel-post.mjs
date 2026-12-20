@@ -89,12 +89,12 @@ export async function run({ test }) {
     assert.ok(!source.includes('run(`/dspec discuss'), 'осталась отправка /dspec discuss в чат')
     // Строка ошибки строится чистыми функциями клиента: команда CLI и словарь.
     const { panel, tRu } = await loadPanel()
-    assert.equal(tRu('discuss.hint'), 'в CLI — /dspec discuss')
+    assert.equal(tRu('discuss.hint'), 'В CLI — /dspec discuss')
     assert.equal(panel.discussCliLine(tRu, true), '/dspec discuss')
     assert.equal(panel.discussCliLine(tRu, false), '/dspec discuss off')
     const text = panel.discussFailure('HTTP 400 no-active-spec', panel.discussCliLine(tRu, true), tRu('discuss.hint'))
     assert.match(text, /HTTP 400 no-active-spec/)
-    assert.match(text, /в CLI — \/dspec discuss/)
+    assert.match(text, /В CLI — \/dspec discuss/)
   })
 
   await test('AC-020: пустой sessionId — 400 и ни один state.json не меняется', async () => {

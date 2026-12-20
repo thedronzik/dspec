@@ -27,6 +27,15 @@ import { run as runProject } from './verify/project.mjs'
 import { run as runSettings } from './verify/settings.mjs'
 import { run as runSettingsPanel } from './verify/settings-panel.mjs'
 import { run as runSettingsPopover } from './verify/settings-popover.mjs'
+import { run as runSettingsVisual } from './verify/settings-visual.mjs'
+import { run as runSettingsRedesign } from './verify/settings-redesign.mjs'
+import { run as runSettingsLayout } from './verify/settings-layout.mjs'
+import { run as runSettingsRedesign2 } from './verify/settings-redesign2.mjs'
+import { run as runSettingsTooltips } from './verify/settings-tooltips.mjs'
+import { run as runSettingsCase } from './verify/settings-case.mjs'
+import { run as runSettingsLiveDom } from './verify/settings-live-dom.mjs'
+import { run as runSettingsColumns } from './verify/settings-columns.mjs'
+import { run as runSettingsRowFr022 } from './verify/settings-row-fr022.mjs'
 import { run as runCommands } from './verify/commands.mjs'
 import { run as runHandoff } from './verify/handoff.mjs'
 import { run as runDebt } from './verify/debt.mjs'
@@ -53,6 +62,7 @@ import { run as runSlice2026 } from './verify/slice2-026.mjs'
 import { run as runSlice3026 } from './verify/slice3-026.mjs'
 import { run as runSlice4026 } from './verify/slice4-026.mjs'
 import { run as runSlice5026 } from './verify/slice5-026.mjs'
+import { run as runSessionBinding } from './verify/session-binding.mjs'
 
 let passed = 0
 const failures = []
@@ -85,6 +95,15 @@ await runProject({ test, tmp })
 await runSettings({ test, tmp })
 await runSettingsPanel({ test })
 await runSettingsPopover({ test })
+await runSettingsVisual({ test })
+await runSettingsRedesign({ test })
+await runSettingsLayout({ test })
+await runSettingsRedesign2({ test })
+await runSettingsTooltips({ test })
+await runSettingsCase({ test })
+await runSettingsLiveDom({ test })
+await runSettingsColumns({ test })
+await runSettingsRowFr022({ test })
 await runCommands({ test, tmp })
 await runHandoff({ test, tmp })
 await runDebt({ test, tmp })
@@ -111,6 +130,7 @@ await runSlice2026({ test, tmp })
 await runSlice3026({ test })
 await runSlice4026({ test })
 await runSlice5026({ test })
+await runSessionBinding({ test })
 
 await rm(tmp, { recursive: true, force: true })
 

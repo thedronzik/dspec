@@ -24,11 +24,11 @@ export async function run({ test }) {
     assert.deepEqual(stages.map((stage) => headerOf(stage).shape), ['dot', 'dot', 'pulse', 'ring-gap', 'ring-solid'])
     assert.deepEqual(
       stages.map((stage) => headerOf(stage).hint),
-      ['стадия: черновик', 'стадия: ждёт запуска', 'стадия: идут работы', 'стадия: ждёт приёмки', 'стадия: закрыто'],
+      ['Стадия: черновик', 'Стадия: ждёт запуска', 'Стадия: идут работы', 'Стадия: ждёт приёмки', 'Стадия: закрыто'],
     )
     // Сбой опроса важнее стадии, предупреждения цвет не меняют.
     assert.equal(panel.popoverModel(panel.normalizePayload({ spec: '019', stage: 'done' }), tRu, true).header.tone, 'error')
-    assert.equal(panel.popoverModel(panel.normalizePayload({ spec: '019', stage: 'done' }), tRu, true).header.hint, 'нет данных')
+    assert.equal(panel.popoverModel(panel.normalizePayload({ spec: '019', stage: 'done' }), tRu, true).header.hint, 'Нет данных')
     const warned = panel.popoverModel(panel.normalizePayload({ spec: '019', stage: 'working', warnings: ['x'] }), tRu)
     assert.equal(warned.header.tone, 'active')
   })
@@ -76,8 +76,8 @@ export async function run({ test }) {
     const done = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'done' }), tRu)
     assert.equal(done.actions.filter((action) => action.primary)[0].key, 'status')
     // Подписи команды плана в обоих словарях.
-    assert.equal(tRu('action.plan'), 'план')
-    assert.equal(tEn('action.plan'), 'plan')
+    assert.equal(tRu('action.plan'), 'План')
+    assert.equal(tEn('action.plan'), 'Plan')
   })
 
   await test('FR-001/AC-008: подсказки светофора в двух словарях', () => {
@@ -88,15 +88,15 @@ export async function run({ test }) {
     }
     assert.deepEqual(
       keys.map((key) => panel.dictionaries.ru[key]),
-      ['стадия: черновик', 'стадия: ждёт запуска', 'стадия: ждёт приёмки', 'стадия: идут работы', 'стадия: закрыто', 'нет данных'],
+      ['Стадия: черновик', 'Стадия: ждёт запуска', 'Стадия: ждёт приёмки', 'Стадия: идут работы', 'Стадия: закрыто', 'Нет данных'],
     )
     assert.deepEqual(
       keys.map((key) => panel.dictionaries.en[key]),
-      ['stage: draft', 'stage: waiting to start', 'stage: waiting for acceptance', 'stage: in progress', 'stage: closed', 'no data'],
+      ['Stage: draft', 'Stage: waiting to start', 'Stage: waiting for acceptance', 'Stage: in progress', 'Stage: closed', 'No data'],
     )
     // Английская модель отдаёт английскую подсказку, не русскую.
     const en = panel.popoverModel(panel.normalizePayload({ spec: '019', stage: 'review' }), tEn).header
-    assert.equal(en.hint, 'stage: waiting for acceptance')
+    assert.equal(en.hint, 'Stage: waiting for acceptance')
   })
 
   await test('gatesFor: гейты — флаги пяти стадий', () => {

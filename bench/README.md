@@ -7,7 +7,7 @@
 
 ```sh
 # 1. Профиль с плагином (headless не запускает слэш-команды, см. ниже)
-dsh plugin --profile headless add github:thedronzik/dspec#v1.1.2
+dsh plugin --profile headless add github:thedronzik/dspec#v1.15.0
 
 # 2. Прогон с машиночитаемыми событиями
 dsh --profile headless --json "задача" > turn1.jsonl

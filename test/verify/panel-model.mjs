@@ -32,8 +32,8 @@ export async function run({ test }) {
     assert.equal(model.warnings.more, 1)
     assert.equal(model.progress.text, '2/7')
     assert.equal(model.progress.current, 'T-003')
-    assert.equal(model.gates[0].text, 'не одобрен')
-    assert.equal(model.gates[1].text, 'отчёт не открыт')
+    assert.equal(model.gates[0].text, 'Не одобрен')
+    assert.equal(model.gates[1].text, 'Отчёт не открыт')
     const primary = model.actions.filter((action) => action.primary).map((action) => action.key).join(',')
     assert.equal(primary, 'build')
     // AC-008: «новая сессия» — первое действие ряда, не команда композера.
@@ -61,17 +61,18 @@ export async function run({ test }) {
     assert.equal(enabled.actions[0].disabled, false)
     assert.equal(enabled.actions.filter((action) => action.primary).map((action) => action.key).join(','), 'build')
     assert.equal(panel.popoverModel(payload, tRu, false, {}).actions[0].disabled, true)
-    assert.equal(tEn('action.session'), 'session')
+    assert.equal(tEn('action.session'), 'Session')
     const en = panel.popoverModel(payload, tEn)
-    assert.equal(en.gates[0].text, 'not approved')
-    assert.equal(en.gates[1].text, 'report not open')
-    assert.equal(en.actions[0].label, 'session')
-    assert.equal(en.actions[1].label, 'switch')
-    assert.equal(en.actions[2].label, 'new')
+    assert.equal(en.gates[0].text, 'Not approved')
+    assert.equal(en.gates[1].text, 'Report not open')
+    assert.equal(en.actions[0].label, 'Session')
+    assert.equal(en.actions[1].label, 'Switch')
+    assert.equal(en.actions[2].label, 'New')
     // Отчёт добавляет ещё одно действие — тоже команда. Ряд команд теперь:
     // plan, build, accept, status плюс report (спека 024: у draft рычаг plan).
     const withReport = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'ready', report: 'r.md' }), tRu)
-    assert.deepEqual([withReport.actions.length, withReport.actions[7].key, withReport.actions[7].kind], [8, 'report', 'command'])
+    // Спека 027: добавлен detach, до report теперь 9 действий.
+    assert.deepEqual([withReport.actions.length, withReport.actions[7].key, withReport.actions[7].kind, withReport.actions[8].key, withReport.actions[8].kind], [9, 'detach', 'command', 'report', 'command'])
     // Основная кнопка: review — accept, остальные стадии — build (или status).
     const review = panel.popoverModel(panel.normalizePayload({ spec: '007', stage: 'review' }), tRu)
     assert.equal(review.actions.filter((action) => action.primary).map((action) => action.key).join(','), 'accept')
@@ -154,28 +155,25 @@ export async function run({ test }) {
     assert.match(clientSource, /\/dspec new \$\{topic\}/)
   })
 
-  await test('панель: ряд действий в одну строку с горизонтальной прокруткой', () => {
-    const { actions, actionsRow, button, buttonPrimary } = panel.styles
+  await test('панель: действия в два ряда — движение спеки и дополнительные', () => {
+    const { actions, actionsRow, actionsSecondary, button, buttonPrimary } = panel.styles
     assert.equal(actions.display, 'flex')
-    assert.equal(actions.marginTop, '8px')
-    assert.equal(actions.overflowX, 'auto')
-    assert.equal(actions.overflowY, 'hidden')
-    assert.equal(actions.scrollbarWidth, 'none')
-    // Внутренний ряд прижимается вправо автоотступом: при переполнении отступ
-    // становится нулём, и прокрутка начинается с первой кнопки (AC-007).
+    assert.equal(actions.flexDirection, 'column')
+    assert.equal(actions.marginTop, '10px')
     assert.equal(actionsRow.display, 'flex')
-    assert.equal(actionsRow.gap, '4px')
-    assert.equal(actionsRow.marginLeft, 'auto')
-    assert.equal(actionsRow.flex, '0 0 auto')
+    assert.equal(actionsRow.flexWrap, 'wrap')
+    assert.equal(actionsRow.gap, '6px')
+    assert.equal(actionsSecondary.flexWrap, 'wrap')
     for (const style of [button, buttonPrimary]) {
-      assert.equal(style.padding, '2px 6px')
+      assert.equal(style.padding, '4px 10px')
       assert.equal(style.whiteSpace, 'nowrap')
       assert.equal(style.flex, '0 0 auto')
     }
     // Кнопка disabled: атрибут, без подмены title.
     assert.match(clientSource, /disabled: action\.disabled === true/)
     assert.match(clientSource, /if \(action\.kind === 'session'\)/)
-    assert.match(clientSource, /styles\.actionsRow/)
+    assert.match(clientSource, /const movementKeys = \['plan', 'build', 'accept'\]/)
+    assert.match(clientSource, /className: 'dspec-actions-row'/)
   })
 
   await test('панель: словари ru и en совпадают по ключам', () => {
@@ -186,14 +184,14 @@ export async function run({ test }) {
       assert.ok(ruKeys.includes(key), `нет ключа ${key}`)
     }
     assert.equal(ruKeys.includes('action.refresh'), false, 'длинный action.refresh удалён')
-    assert.equal(panel.dictionaries.ru['action.session'], 'сессия')
-    assert.equal(panel.dictionaries.en['action.session'], 'session')
-    assert.equal(panel.dictionaries.ru['action.newSpec'], 'new')
-    assert.equal(panel.dictionaries.en['action.newSpec'], 'new')
-    assert.equal(panel.dictionaries.ru['gate.reportMissing'], 'отчёт не открыт')
-    assert.equal(panel.dictionaries.en['gate.reportMissing'], 'report not open')
+    assert.equal(panel.dictionaries.ru['action.session'], 'Сессия')
+    assert.equal(panel.dictionaries.en['action.session'], 'Session')
+    assert.equal(panel.dictionaries.ru['action.newSpec'], 'Новая')
+    assert.equal(panel.dictionaries.en['action.newSpec'], 'New')
+    assert.equal(panel.dictionaries.ru['gate.reportMissing'], 'Отчёт не открыт')
+    assert.equal(panel.dictionaries.en['gate.reportMissing'], 'Report not open')
     assert.equal(panel.dictionaries.ru['action.refreshShort'], '↻')
-    assert.equal(panel.dictionaries.en['prompt.newSpec'], 'which spec do we start?')
+    assert.equal(panel.dictionaries.en['prompt.newSpec'], 'Which spec do we start?')
   })
 
   await test('панель: неполный снимок не роняет попап', () => {
@@ -203,7 +201,7 @@ export async function run({ test }) {
     const model = panel.popoverModel({}, tRu)
     assert.equal(model.hasSpec, false)
     assert.equal(model.progress, null)
-    assert.equal(model.session.value, 'нет')
+    assert.equal(model.session.value, 'Нет')
     assert.equal(model.header.tone, 'neutral')
     assert.equal(model.header.stage, '', 'без спеки стадия не выводится')
     // Без спеки — только выбор: переключиться или создать; команд стадии нет.
@@ -232,12 +230,12 @@ export async function run({ test }) {
     const failed = panel.popoverModel(panel.normalizePayload({ spec: '011', stage: 'done' }), tRu, true)
     assert.equal(failed.header.tone, 'error')
     // Подсказка различает ожидание приёмки, запуска и черновик.
-    assert.equal(headerOf('review').hint, 'стадия: ждёт приёмки')
-    assert.equal(headerOf('draft').hint, 'стадия: черновик')
-    assert.equal(headerOf('ready').hint, 'стадия: ждёт запуска')
-    assert.equal(headerOf('working').hint, 'стадия: идут работы')
-    assert.equal(headerOf('done').hint, 'стадия: закрыто')
-    assert.equal(panel.popoverModel(panel.normalizePayload({}), tRu, true).header.hint, 'нет данных')
+    assert.equal(headerOf('review').hint, 'Стадия: ждёт приёмки')
+    assert.equal(headerOf('draft').hint, 'Стадия: черновик')
+    assert.equal(headerOf('ready').hint, 'Стадия: ждёт запуска')
+    assert.equal(headerOf('working').hint, 'Стадия: идут работы')
+    assert.equal(headerOf('done').hint, 'Стадия: закрыто')
+    assert.equal(panel.popoverModel(panel.normalizePayload({}), tRu, true).header.hint, 'Нет данных')
     // Неизвестная стадия не роняет панель.
     assert.equal(headerOf('unknown').tone, 'neutral')
     // FR-001, AC-003: шапка показывает только стадию; поля статуса в ней нет,
@@ -276,10 +274,10 @@ export async function run({ test }) {
     assert.equal(model.gates[0].mark, undefined)
     assert.equal(model.gates[0].icon, undefined)
     assert.equal(model.gates[0].tone, 'ok')
-    assert.equal(model.gates[0].title, 'Г1: одобрен 2026-12-05')
+    assert.equal(model.gates[0].title, 'Г1: Одобрен 2026-12-05')
     assert.equal(model.gates[1].tone, 'ok')
-    assert.equal(model.gates[1].text, 'отчёт готов')
-    assert.equal(model.gates[1].title, 'Г2: отчёт готов')
+    assert.equal(model.gates[1].text, 'Отчёт готов')
+    assert.equal(model.gates[1].title, 'Г2: Отчёт готов')
     // Устаревшее одобрение красит Г1, сбой опроса — обе подписи (AC-007).
     const staleApproval = panel.popoverModel(panel.normalizePayload({
       spec: '011',
@@ -308,7 +306,7 @@ export async function run({ test }) {
     const model = panel.popoverModel(panel.normalizePayload({
       spec: '011', stage: 'draft', topic: 'Тема', checks: 'спека не заполнена',
     }), tRu)
-    assert.equal(model.warnings.items.includes('проверки: спека не заполнена'), true)
+    assert.equal(model.warnings.items.includes('Проверки: спека не заполнена'), true)
     assert.equal(model.warnings.more, 0)
     // Без предупреждений и проверок блок пуст — разделитель не рисуется (AC-004).
     const clean = panel.popoverModel(panel.normalizePayload({ spec: '011', stage: 'ready' }), tRu)
@@ -345,9 +343,9 @@ export async function run({ test }) {
 
   await test('панель: сбой опроса сохраняет прежний снимок', () => {
     const payload = panel.normalizePayload({ spec: '007-praki', stage: 'draft' })
-    assert.equal(panel.summaryText(payload, tRu, true), '007 · draft · нет данных')
+    assert.equal(panel.summaryText(payload, tRu, true), '007 · draft · Нет данных')
     // Без стадии в снимке normalizePayload подставляет draft — подпись не выдумывается.
-    assert.equal(panel.summaryText(panel.normalizePayload({ spec: '007-praki' }), tRu, true), '007 · draft · нет данных')
+    assert.equal(panel.summaryText(panel.normalizePayload({ spec: '007-praki' }), tRu, true), '007 · draft · Нет данных')
     // Поле статуса в снимке не заводится, даже если оно пришло от старого host.
     assert.equal('status' in panel.normalizePayload({ spec: '007-praki', status: 'Draft' }), false)
     const model = panel.popoverModel(payload, tRu, true)

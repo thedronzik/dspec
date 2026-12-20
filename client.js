@@ -1,5 +1,5 @@
 /**
- * Клиентская половина dspec: строка статуса спеки над композером и попап.
+ * Клиентская половина dspec: компактный чип в строке инструментов композера и попап.
  *
  * Данные считает host (маршрут `/dspec/api`): клиент не читает файлы и не
  * складывает события сессии. Действия панели не отправляют команды напрямую —
@@ -20,6 +20,15 @@ window.__ModuleLoader__.load({
     const POLL_MS = 4000
     /** Пороги сжатия чипа: full → short → mini (остаётся только кольцо с точкой). */
     const WIDTH_THRESHOLDS = { full: 720, short: 480 }
+    /** Ширина попапа: одна на все страницы, включая настройки (FR-020/AC-033). */
+    const POPOVER_WIDTH = 320
+    const SETTINGS_POPOVER_WIDTH = POPOVER_WIDTH
+    /** Ширина подсказки настройки: не меньше 280px и в пределах окна (FR-019/AC-032). */
+    const TIP_WIDTH = 320
+    /** Высота строки данных попапа: одна для всех строк (FR-017/AC-030). */
+    const ROW_HEIGHT = '32px'
+    /** Подкоманды /dspec без обязательных аргументов для нативного попапа (FR-005). */
+    const SUBCOMMANDS = ['plan', 'build', 'accept', 'status', 'opinion', 'handoff', 'debt', 'project', 'settings', 'discuss']
     /** Основная кнопка по стадии: единственное действие, подсвеченное заливкой.
      *  `draft` закрывается командой `/dspec plan` (FR-003 спеки 024): у каждой
      *  из пяти стадий — ровно один рычаг, и кнопка называет именно его. */
@@ -32,167 +41,272 @@ window.__ModuleLoader__.load({
 
     const ru = {
       'collapsed.none': '—',
-      'collapsed.noData': 'нет данных',
+      'collapsed.noData': 'Нет данных',
       'collapsed.hint': 'dspec: показать панель',
-      'label.topic': 'тема',
-      'label.progress': 'прогресс',
+      'label.topic': 'Тема',
+      'label.progress': 'Прогресс',
       'label.gates': 'Гейты',
       'label.gate1': 'Г1',
       'label.gate2': 'Г2',
-      'label.checks': 'проверки',
+      'label.checks': 'Проверки',
       'label.project': 'PROJECT.md',
-      'label.session': 'сессия',
-      'label.empty': 'нет',
-      'gate.approved': 'одобрен',
-      'gate.notApproved': 'не одобрен',
-      'gate.reportReady': 'отчёт готов',
-      'gate.reportMissing': 'отчёт не открыт',
-      'dot.hint.draft': 'стадия: черновик',
-      'dot.hint.wait': 'стадия: ждёт запуска',
-      'dot.hint.gate2': 'стадия: ждёт приёмки',
-      'dot.hint.active': 'стадия: идут работы',
-      'dot.hint.done': 'стадия: закрыто',
-      'dot.hint.error': 'нет данных',
-      'dot.hint.fail': 'стадия: FAIL',
-      'dot.hint.openAcs': 'стадия: есть незакрытые AC',
+      'label.session': 'Сессия',
+      'label.empty': 'Нет',
+      'gate.approved': 'Одобрен',
+      'gate.notApproved': 'Не одобрен',
+      'gate.reportReady': 'Отчёт готов',
+      'gate.reportMissing': 'Отчёт не открыт',
+      'dot.hint.draft': 'Стадия: черновик',
+      'dot.hint.wait': 'Стадия: ждёт запуска',
+      'dot.hint.gate2': 'Стадия: ждёт приёмки',
+      'dot.hint.active': 'Стадия: идут работы',
+      'dot.hint.done': 'Стадия: закрыто',
+      'dot.hint.error': 'Нет данных',
+      'dot.hint.fail': 'Стадия: FAIL',
+      'dot.hint.openAcs': 'Стадия: есть незакрытые AC',
       'warnings': 'Предупреждения',
-      'warnings.more': 'ещё',
-      'action.session': 'сессия',
-      'action.switch': 'switch',
-      'action.newSpec': 'new',
-      'action.back': 'назад',
-      'action.plan': 'план',
-      'action.build': 'build',
-      'action.accept': 'accept',
-      'action.status': 'status',
-      'action.report': 'отчёт',
+      'warnings.more': 'Ещё',
+      'action.session': 'Сессия',
+      'action.switch': 'Переключить',
+      'action.newSpec': 'Новая',
+      'action.back': 'Назад',
+      'action.plan': 'План',
+      'action.build': 'Build',
+      'action.accept': 'Принять',
+      'action.status': 'Статус',
+      'action.report': 'Отчёт',
+      'action.detach': 'Detach',
+      'actions.movement': 'Движение спеки',
+      'actions.more': 'Дополнительно',
+      'tip.session': 'Открыть новую пустую сессию DSH',
+      'tip.switch': '/dspec switch <id> — Выбрать спеку из списка',
+      'tip.newSpec': '/dspec new <тема> — Начать новую спеку',
+      'tip.switchSpec': '/dspec switch — Сделать спеку активной',
+      'tip.createSpec': '/dspec new — Создать спеку по теме',
+      'tip.plan': '/dspec plan — Собрать план активной спеки',
+      'tip.build': '/dspec build — Реализовать план с проверками',
+      'tip.accept': '/dspec accept — Закрыть спеку по готовому отчёту',
+      'tip.status': '/dspec status — Показать стадию, гейты и следующий шаг',
+      'tip.report': '@{report} — Приложить отчёт о проверке в композер',
+      'tip.detach': '/dspec detach — Отвязать сессию от спеки, спека останется',
+      'tip.refresh': '/dspec project refresh — Обновить карту проекта',
+      'tip.back': 'Вернуться к списку действий',
+      'tip.gear': '/dspec settings — Открыть настройки',
+      'tip.close': 'Закрыть попап',
       'action.refreshShort': '↻',
-      'action.refreshTitle': 'обновить PROJECT.md',
-      'prompt.newSpec': 'какую спеку начинаем?',
-      'action.close': 'закрыть',
-      'tone.ok': 'всё в порядке',
-      'tone.warn': 'есть предупреждения',
-      'tone.error': 'нет данных',
+      'action.refreshTitle': '/dspec project refresh — Обновить PROJECT.md',
+      'prompt.newSpec': 'Какую спеку начинаем?',
+      'action.close': 'Закрыть',
+      'tone.ok': 'Всё в порядке',
+      'tone.warn': 'Есть предупреждения',
+      'tone.error': 'Нет данных',
       // Режим обсуждения (FR-004): строка, состояния и подсказка для CLI/TUI.
-      'label.discuss': 'обсуждение',
-      'discuss.on': 'вкл',
-      'discuss.off': 'выкл',
-      'discuss.auto': 'авто',
-      'discuss.hint': 'в CLI — /dspec discuss',
-      'discuss.roles': 'роли',
+      'label.discuss': 'Обсуждение',
+      'discuss.on': 'Вкл',
+      'discuss.off': 'Выкл',
+      'discuss.auto': 'Авто',
+      'discuss.hint': 'В CLI — /dspec discuss',
+      'discuss.roles': 'Роли',
       // Настройки в попапе (спека 018, FR-001): действующее значение и область.
       // Спека 025: настройки — отдельная страница за шестерёнкой в шапке (FR-001).
       'label.settings': 'Настройки',
-      'settings.empty': 'нет данных',
-      'settings.spec': 'спека',
-      'settings.common': 'общее',
-      'settings.default': 'умолчание',
-      'settings.toggle': 'переключить',
-      'settings.reset': 'сброс',
-      'settings.resetTitle': 'убрать значение спеки: действует общее или умолчание',
-      'settings.saveCommon': 'как общее',
-      'settings.saveCommonTitle': 'сохранить значение в .dspec/config.json',
-      'settings.hint': 'в CLI — /dspec settings',
+      'settings.empty': 'Нет данных',
+      'settings.spec': 'Персональное',
+      'settings.common': 'Глобальное',
+      'settings.default': 'По умолчанию',
+      'settings.defaultOption': 'По умолчанию',
+      'settings.toggle': 'Переключить',
+      'settings.reset': 'Сброс',
+      'settings.resetTitle': 'Убрать персональное значение спеки: действует общее или умолчание',
+      'settings.saveCommon': 'Сохранить глобально',
+      'settings.saveCommonTitle': 'Сохранить значение в .dspec/config.json для всех спек',
+      'settings.hint': 'В CLI — /dspec settings',
       // Страницы попапа и карточки настроек (спека 025, FR-001…FR-004).
-      'action.settings': 'настройки',
-      'settings.back': 'назад',
-      'settings.remove': 'убрать своё значение',
-      'settings.makeCommon': 'сделать общим',
-      'settings.decrease': 'уменьшить',
-      'settings.increase': 'увеличить',
-      'settings.info': 'что это за параметр',
-      'settings.infoTitle': 'описание, допустимые значения и место хранения',
+      'action.settings': 'Настройки',
+      'settings.back': 'Назад',
+      'settings.remove': 'Убрать своё значение',
+      'settings.makeCommon': 'Сохранить глобально',
+      'settings.decrease': 'Уменьшить',
+      'settings.increase': 'Увеличить',
+      // Тултипы контролов настроек (FR-014): команда, которую отправит нажатие.
+      'settings.soon': 'Сразу запишет значение через /dspec settings',
+      'tip.discussOn': '/dspec discuss — Включить режим обсуждения активной спеки',
+      'tip.discussOff': '/dspec discuss off — Выключить режим обсуждения активной спеки',
+      'settings.tip.spec': 'Записать значение {value} в настройки этой спеки',
+      'settings.tip.global': 'Записать значение {value} для всех спек',
+      'settings.tip.step': 'Шаг ±: следующее значение {value}, затем запись',
+      'settings.tip.reset': 'Убрать значение спеки и вернуться к общему или умолчанию',
+      'settings.tip.common': 'Сохранить это значение для всех спек в общем конфиге',
+      'settings.tip.already': 'Записать это значение в общий конфиг',
+      'settings.tip.roles': 'Список ролей: id через запятую или auto — выбор модели',
+      'settings.tip.option': 'Записать значение в настройки',
+      'settings.rangeNote': 'Целое число в пределах диапазона, шаг — на сколько меняется значение за одно нажатие «−/+»; вне диапазона команда отклонит ввод',
+      'settings.info': 'Что это за параметр',
+      'settings.infoTitle': 'Описание, допустимые значения и место хранения',
       'settings.allowed': 'Допустимо',
       'settings.storage': 'Хранится',
-      'settings.range': 'от {min} до {max}, шаг {step}',
+      'settings.range': 'От {min} до {max}, шаг {step}',
+      'settings.tip.input': 'Применить значение поля по Enter',
       'settings.group.run': 'Прогон',
       'settings.group.checks': 'Проверки и приёмка',
       'settings.group.discuss': 'Обсуждение',
       'settings.group.project': 'PROJECT.md',
-      'settings.noSpec': 'нет активной спеки: значение сохранится общим',
+      'settings.noSpec': 'Нет активной спеки: значение сохранится общим',
       'picker.title': 'Выбор спеки',
       'input.title': 'Новая спека',
+      'command.plan.label': 'План',
+      'command.plan.detail': 'Собрать план активной спеки (этап plan)',
+      'command.build.label': 'Build',
+      'command.build.detail': 'Реализация по плану с проверками',
+      'command.accept.label': 'Принять',
+      'command.accept.detail': 'Закрыть спеку по готовому отчёту',
+      'command.status.label': 'Статус',
+      'command.status.detail': 'Показать стадию, гейты и следующий шаг',
+      'command.opinion.label': 'Мнение',
+      'command.opinion.detail': 'Мнение по активной спеке без изменений',
+      'command.handoff.label': 'Handoff',
+      'command.handoff.detail': 'Передать контекст в новый чат',
+      'command.debt.label': 'Долги',
+      'command.debt.detail': 'Список отложенных компромиссов',
+      'command.project.label': 'PROJECT.md',
+      'command.project.detail': 'Показать или обновить карту проекта',
+      'command.settings.label': 'Настройки',
+      'command.settings.detail': 'Таблица настроек и мастер изменения',
+      'command.discuss.label': 'Обсуждение',
+      'command.discuss.detail': 'Включить режим обсуждения активной спеки',
     }
 
     const en = {
       'collapsed.none': '—',
-      'collapsed.noData': 'no data',
+      'collapsed.noData': 'No data',
       'collapsed.hint': 'dspec: show the panel',
-      'label.topic': 'topic',
-      'label.progress': 'progress',
+      'label.topic': 'Topic',
+      'label.progress': 'Progress',
       'label.gates': 'Gates',
       'label.gate1': 'G1',
       'label.gate2': 'G2',
-      'label.checks': 'checks',
+      'label.checks': 'Checks',
       'label.project': 'PROJECT.md',
-      'label.session': 'session',
-      'label.empty': 'none',
-      'gate.approved': 'approved',
-      'gate.notApproved': 'not approved',
-      'gate.reportReady': 'report ready',
-      'gate.reportMissing': 'report not open',
-      'dot.hint.draft': 'stage: draft',
-      'dot.hint.wait': 'stage: waiting to start',
-      'dot.hint.gate2': 'stage: waiting for acceptance',
-      'dot.hint.active': 'stage: in progress',
-      'dot.hint.done': 'stage: closed',
-      'dot.hint.error': 'no data',
-      'dot.hint.fail': 'stage: FAIL',
-      'dot.hint.openAcs': 'stage: open ACs',
+      'label.session': 'Session',
+      'label.empty': 'None',
+      'gate.approved': 'Approved',
+      'gate.notApproved': 'Not approved',
+      'gate.reportReady': 'Report ready',
+      'gate.reportMissing': 'Report not open',
+      'dot.hint.draft': 'Stage: draft',
+      'dot.hint.wait': 'Stage: waiting to start',
+      'dot.hint.gate2': 'Stage: waiting for acceptance',
+      'dot.hint.active': 'Stage: in progress',
+      'dot.hint.done': 'Stage: closed',
+      'dot.hint.error': 'No data',
+      'dot.hint.fail': 'Stage: FAIL',
+      'dot.hint.openAcs': 'Stage: open acceptance criteria',
       'warnings': 'Warnings',
-      'warnings.more': 'more',
-      'action.session': 'session',
-      'action.switch': 'switch',
-      'action.newSpec': 'new',
-      'action.back': 'back',
-      'action.plan': 'plan',
-      'action.build': 'build',
-      'action.accept': 'accept',
-      'action.status': 'status',
-      'action.report': 'report',
+      'warnings.more': 'More',
+      'action.session': 'Session',
+      'action.switch': 'Switch',
+      'action.newSpec': 'New',
+      'action.back': 'Back',
+      'action.plan': 'Plan',
+      'action.build': 'Build',
+      'action.accept': 'Accept',
+      'action.status': 'Status',
+      'action.report': 'Report',
+      'action.detach': 'Detach',
+      'actions.movement': 'Spec movement',
+      'actions.more': 'More',
+      'tip.session': 'Open a new empty DSH session',
+      'tip.switch': '/dspec switch <id> — Pick a spec from the list',
+      'tip.newSpec': '/dspec new <topic> — Start a new spec',
+      'tip.switchSpec': '/dspec switch — Make this spec active',
+      'tip.createSpec': '/dspec new — Create a spec from the topic',
+      'tip.plan': '/dspec plan — Build a plan for the active spec',
+      'tip.build': '/dspec build — Implement the plan with checks',
+      'tip.accept': '/dspec accept — Close the spec using the ready report',
+      'tip.status': '/dspec status — Show stage, gates and the next step',
+      'tip.report': '@{report} — Attach the verification report to the composer',
+      'tip.detach': '/dspec detach — Unbind the session from the spec; the spec stays',
+      'tip.refresh': '/dspec project refresh — Refresh the project map',
+      'tip.back': 'Return to the action list',
+      'tip.gear': '/dspec settings — Open settings',
+      'tip.close': 'Close the popover',
       'action.refreshShort': '↻',
-      'action.refreshTitle': 'refresh PROJECT.md',
-      'prompt.newSpec': 'which spec do we start?',
-      'action.close': 'close',
-      'tone.ok': 'all good',
-      'tone.warn': 'has warnings',
-      'tone.error': 'no data',
-      'label.discuss': 'discussion',
-      'discuss.on': 'on',
-      'discuss.off': 'off',
-      'discuss.auto': 'auto',
-      'discuss.hint': 'in CLI — /dspec discuss',
-      'discuss.roles': 'roles',
+      'action.refreshTitle': '/dspec project refresh — Refresh PROJECT.md',
+      'prompt.newSpec': 'Which spec do we start?',
+      'action.close': 'Close',
+      'tone.ok': 'All good',
+      'tone.warn': 'Has warnings',
+      'tone.error': 'No data',
+      'label.discuss': 'Discussion',
+      'discuss.on': 'On',
+      'discuss.off': 'Off',
+      'discuss.auto': 'Auto',
+      'discuss.hint': 'In CLI — /dspec discuss',
+      'discuss.roles': 'Roles',
       'label.settings': 'Settings',
-      'settings.empty': 'no data',
-      'settings.spec': 'spec',
-      'settings.common': 'common',
-      'settings.default': 'default',
-      'settings.toggle': 'toggle',
-      'settings.reset': 'reset',
-      'settings.resetTitle': 'drop the spec value: the common one or the default applies',
-      'settings.saveCommon': 'as common',
-      'settings.saveCommonTitle': 'save the value to .dspec/config.json',
-      'settings.hint': 'in CLI — /dspec settings',
+      'settings.empty': 'No data',
+      'settings.spec': 'Personal',
+      'settings.common': 'Global',
+      'settings.default': 'Default',
+      'settings.defaultOption': 'Default',
+      'settings.toggle': 'Toggle',
+      'settings.reset': 'Reset',
+      'settings.resetTitle': 'Drop the personal spec value: the global value or default applies',
+      'settings.saveCommon': 'Save globally',
+      'settings.saveCommonTitle': 'Save the value to .dspec/config.json for all specs',
+      'settings.hint': 'In CLI — /dspec settings',
       // Страницы попапа и карточки настроек (спека 025, FR-001…FR-004).
-      'action.settings': 'settings',
-      'settings.back': 'back',
-      'settings.remove': 'drop the spec value',
-      'settings.makeCommon': 'make common',
-      'settings.decrease': 'decrease',
-      'settings.increase': 'increase',
-      'settings.info': 'what is this setting',
-      'settings.infoTitle': 'description, allowed values and where it is stored',
+      'action.settings': 'Settings',
+      'settings.back': 'Back',
+      'settings.remove': 'Drop the spec value',
+      'settings.makeCommon': 'Save globally',
+      'settings.decrease': 'Decrease',
+      'settings.increase': 'Increase',
+      'settings.soon': 'Applies the value via /dspec settings',
+      'tip.discussOn': '/dspec discuss — Turn on discussion mode for the active spec',
+      'tip.discussOff': '/dspec discuss off — Turn off discussion mode for the active spec',
+      'settings.tip.spec': 'Write {value} to this spec settings',
+      'settings.tip.global': 'Write {value} for all specs',
+      'settings.tip.step': 'Step ±: next value {value}, then write;',
+      'settings.tip.reset': 'Drop the spec value and fall back to the global value or default',
+      'settings.tip.common': 'Save this value for all specs in the common config',
+      'settings.tip.already': 'Write this value to the common config',
+      'settings.tip.roles': 'Role list: ids separated by commas, or auto to let the model pick',
+      'settings.tip.option': 'Write the value to settings',
+      'settings.rangeNote': 'An integer within the range, the step is how much one −/+ click changes; a value outside the range is rejected',
+      'settings.info': 'What is this setting',
+      'settings.infoTitle': 'Description, allowed values and where it is stored',
       'settings.allowed': 'Allowed',
       'settings.storage': 'Stored in',
-      'settings.range': 'from {min} to {max}, step {step}',
+      'settings.range': 'From {min} to {max}, step {step}',
+      'settings.tip.input': 'Apply the field value by Enter;',
       'settings.group.run': 'Run',
       'settings.group.checks': 'Checks and acceptance',
       'settings.group.discuss': 'Discussion',
       'settings.group.project': 'PROJECT.md',
-      'settings.noSpec': 'no active spec: the value is saved as common',
+      'settings.noSpec': 'No active spec: the value is saved as common',
       'picker.title': 'Choose a spec',
       'input.title': 'New spec',
+      'command.plan.label': 'Plan',
+      'command.plan.detail': 'Build a plan for the active spec (plan stage)',
+      'command.build.label': 'Build',
+      'command.build.detail': 'Implement the plan with checks',
+      'command.accept.label': 'Accept',
+      'command.accept.detail': 'Close the spec using the ready report',
+      'command.status.label': 'Status',
+      'command.status.detail': 'Show stage, gates and the next step',
+      'command.opinion.label': 'Opinion',
+      'command.opinion.detail': 'Give an opinion on the active spec without changes',
+      'command.handoff.label': 'Handoff',
+      'command.handoff.detail': 'Hand over context to a new chat',
+      'command.debt.label': 'Debt',
+      'command.debt.detail': 'List deferred shortcuts',
+      'command.project.label': 'PROJECT.md',
+      'command.project.detail': 'Show or refresh the project map',
+      'command.settings.label': 'Settings',
+      'command.settings.detail': 'Settings table and edit wizard',
+      'command.discuss.label': 'Discussion',
+      'command.discuss.detail': 'Enable discussion mode for the active spec',
     }
 
     /** Запрос статуса: ошибка и отсутствие payload — не исключение для панели. */
@@ -210,6 +324,15 @@ window.__ModuleLoader__.load({
     /** Подсказка про CLI: без панели тот же режим ставит `/dspec discuss [off]`. */
     function discussCliLine(t, on) {
       return `/dspec discuss${on === true ? '' : ' off'}`
+    }
+
+    /** Варианты нативного попапа /dspec: только подкоманды без обязательных аргументов. */
+    function subcommandOptions(t) {
+      return SUBCOMMANDS.map((id) => ({
+        id,
+        label: t(`command.${id}.label`),
+        detail: t(`command.${id}.detail`),
+      }))
     }
 
     /**
@@ -287,13 +410,10 @@ window.__ModuleLoader__.load({
       return ''
     }
 
-    /** Элемент управления ключа: тумблер, сегменты, поле с шагом или поле списка. */
+    /** Элемент управления ключа: выпадающий список, поле с шагом или поле списка. */
     function pickControl(item) {
       if (item.control === 'number' || item.control === 'text') return item.control
-      // 2–4 варианта — сегменты, а не кнопка «переключить» (FR-003, AC-008).
-      if (Array.isArray(item.allowed) && item.allowed.length >= 2 && item.allowed.length <= 4) return 'segments'
-      // Незнакомый тип: перечислимый ключ (есть варианты) — переключатель.
-      return Array.isArray(item.allowed) && item.allowed.length > 0 ? 'toggle' : 'number'
+      return Array.isArray(item.allowed) && item.allowed.length > 0 ? 'select' : 'number'
     }
 
     /**
@@ -382,6 +502,13 @@ window.__ModuleLoader__.load({
               group: item.group,
               // Что меняет параметр — для карточки подсказки (AC-011).
               description: textOf(item.description),
+              purpose: textOf(item.purpose),
+              valueHints: item.valueHints !== null && typeof item.valueHints === 'object'
+                ? Object.fromEntries(Object.entries(item.valueHints).filter(([, v]) => typeof v === 'string'))
+                : {},
+              defaultValue: textOf(item.defaultValue),
+              fallbackValue: textOf(item.fallbackValue),
+              fallbackScope: item.fallbackScope === 'common' ? 'common' : 'default',
               // Диапазон числовой настройки: «от min до max, шаг step».
               range: item.range !== null && typeof item.range === 'object' ? item.range : null,
               // Область значения: своё у спеки, общее из конфига или умолчание.
@@ -408,15 +535,20 @@ window.__ModuleLoader__.load({
       const mode = data.opinions
       const label = mode === 'on' ? t('discuss.on') : mode === 'auto' ? t('discuss.auto') : t('discuss.off')
       const roles = mode === 'off' ? '' : data.roles.join(', ')
+      // Переключение: выключенный режим (в том числе авто) включает, включённый — выключает.
+      const next = mode === 'off'
+      const command = next ? '/dspec discuss' : '/dspec discuss off'
       return {
         key: 'discuss',
         label: t('label.discuss'),
         mode,
         text: roles === '' ? label : `${label} · ${t('discuss.roles')}: ${roles}`,
-        title: t('discuss.hint'),
+        // Тултип кнопки (FR-014): команда по действию клика — включить или выключить.
+        title: next ? t('tip.discussOn') : t('tip.discussOff'),
         hint: t('discuss.hint'),
+        command,
         // Переключение: выключенный режим (в том числе авто) включает, включённый — выключает.
-        next: mode === 'off',
+        next,
         pressed: mode !== 'off',
         disabled: data.spec === '',
       }
@@ -456,6 +588,8 @@ window.__ModuleLoader__.load({
         const current = allowed.indexOf(item.value)
         // «Допустимо» для подсказки: варианты списком или диапазон с шагом.
         const range = item.range
+        // Подстановка в шаблон словаря: `{name}` → значение, без `String.replace` с `$` в значении.
+        const fill = (template, values) => String(template).replace(/\{(\w+)\}/g, (all, name) => (values[name] === undefined ? all : String(values[name])))
         const allowedText = allowed.length > 0
           ? allowed.join(' · ')
           : range === null || typeof range !== 'object'
@@ -464,10 +598,65 @@ window.__ModuleLoader__.load({
               .replace('{min}', textOf(range.min))
               .replace('{max}', textOf(range.max))
               .replace('{step}', textOf(range.step))
+        const hints = item.valueHints !== null && typeof item.valueHints === 'object' ? item.valueHints : {}
+        const purpose = item.purpose !== '' ? item.purpose : (item.description !== '' ? item.description : t('settings.hint'))
+        const tipValues = allowed.length > 0
+          ? allowed.map((option) => ({ value: option, text: hints[option] ?? '' }))
+          : Object.entries(hints).map(([value, text]) => ({ value, text }))
+        // Числовой параметр (FR-011): строка с диапазоном и шагом из снимка хоста,
+        // затем пояснение формата и последствий ввода за пределами диапазона.
+        const numeric = control === 'number' && range !== null && typeof range === 'object'
+        if (numeric) {
+          tipValues.push({
+            value: fill(t('settings.range'), { min: textOf(range.min), max: textOf(range.max), step: textOf(range.step) }),
+            text: t('settings.rangeNote'),
+          })
+        }
+        const storageLabel = scopeText[item.storage] ?? scopeText.default
+        const inheritValue = item.scope === 'spec' ? (item.fallbackValue || item.value) : item.value
+        const inheritScope = item.scope === 'spec' ? item.fallbackScope : item.scope
+        const inheritLabel = inheritScope === 'common'
+          ? `${t('settings.common')} (${inheritValue})`
+          : `${t('settings.defaultOption')} (${inheritValue})`
         // Запись значения — команда: та же валидация, что у `key=value`.
         const line = (value) => (hasSpec
           ? `/dspec settings spec ${item.key}=${value}`
           : `/dspec settings ${item.key}=${value}`)
+        // Пишущая линия: без спеки — в общий конфиг, с ней — по области значения.
+        const writeLine = (value) => (item.scope === 'common' || !hasSpec ? `/dspec settings ${item.key}=${value}` : line(value))
+        const scoped = hasSpec && item.scope === 'spec'
+        const numericBase = Number(item.value)
+        // Тултип контролов (FR-014): полная команда записи и её назначение;
+        // подсказка зависит от вида контрола — каждый называет только свою команду.
+        const soon = t('settings.soon')
+        const commandTip = (command, what) => `${command} — ${what}`
+        const nextValue = allowed.length > 0 ? String(allowed[(current + 1) % allowed.length]) : item.value
+        const recordTip = (value, what = '') => commandTip(writeLine(value), what === '' ? `${t('settings.tip.option')} ${soon}` : what)
+        // Число — для команд шага; значение контрола может быть пустым (умолчание не задано).
+        const num = (value) => (String(value).trim() === '' || !Number.isFinite(Number(value)) ? '…' : String(value))
+        const valueText = (value) => (String(value ?? '').trim() === '' ? '…' : String(value))
+        const stepValue = (delta) => num(Number.isFinite(numericBase) ? numericBase + delta * item.step : item.value)
+        const stepNote = (value) => `${t('settings.tip.step', { value })} ${soon}`
+        // Подсказки только для того контрола, который рисуется: select, number или text.
+        const controlTips = control === 'select'
+          ? {
+            toggle: recordTip(nextValue),
+            option: (option) => recordTip(option, soon),
+            // Своё значение: выбор сохраняет команда; общее/умолчание — сбрасывает своё.
+            select: scoped ? recordTip(item.value) : commandTip(`/dspec settings spec reset ${item.key}`, t('settings.tip.reset')),
+          }
+          : {
+            // Поле шага: «−/+» меняют на шаг, Enter применяет введённое значение.
+            input: recordTip(valueText(item.value), `${t('settings.tip.input')} ${soon}`),
+            decrease: recordTip(stepValue(-1), stepNote(stepValue(-1))),
+            increase: recordTip(stepValue(1), stepNote(stepValue(1))),
+            // Подсказка поля: принятый диапазон и шаг (для списка — правило формата).
+            fieldNote: numeric
+              ? `${fill(t('settings.range'), { min: textOf(range.min), max: textOf(range.max), step: textOf(range.step) })}; ${t('settings.rangeNote')}`
+              : hints.id !== undefined ? hints.id : t('settings.tip.roles'),
+          }
+        // Значение для «сохранить глобально»: без спеки оно уже записано общим, иначе — своё значение спеки или унаследованное.
+        const commonTip = (value) => commandTip(`/dspec settings ${item.key}=${valueText(value)}`, t(hasSpec ? 'settings.tip.common' : 'settings.tip.already'))
         return {
           key: item.key,
           label: item.title === '' ? item.key : item.title,
@@ -479,12 +668,14 @@ window.__ModuleLoader__.load({
           // Группа формы (AC-007): «Прогон», «Проверки и приёмка», …
           group: groupText[item.group] ?? groupText.run,
           groupKey: groupText[item.group] === undefined ? 'run' : item.group,
-          // Переключатель, сегменты, поле с шагом или список ролей.
+          // Выпадающий список, поле с шагом или поле списка.
           control,
           step: item.step,
-          // Допустимые значения и место хранения для подсказки «ⓘ» (AC-011).
+          // Допустимые значения и место хранения для подсказки.
           allowedText,
-          storageLabel: scopeText[item.storage] ?? scopeText.default,
+          storageLabel,
+          inheritLabel,
+          inheritValue: inheritValue === '' ? item.value : inheritValue,
           // Переключатель листает допустимые варианты: следующее значение по кругу.
           next: control === 'toggle' && allowed.length > 0
             ? allowed[(current + 1) % allowed.length]
@@ -492,17 +683,25 @@ window.__ModuleLoader__.load({
           line,
           commonLine: (value) => `/dspec settings ${item.key}=${value}`,
           resetLine: `/dspec settings spec reset ${item.key}`,
+          // Подсказки основных контролов: полная команда и что она делает.
+          tips: {
+            ...controlTips,
+            // «Сохранить глобально» шлёт `commonLine(item.value)`: без спеки значение общее.
+            saveCommon: commonTip(item.value),
+            // Сброс значения спеки.
+            reset: commandTip(`/dspec settings spec reset ${item.key}`, t('settings.tip.reset')),
+          },
           // Сброс есть только у своего значения спеки (AC-008); общее — у всех.
           resettable: hasSpec && item.scope === 'spec',
           disabled: !hasSpec,
           hint: t('settings.hint'),
-          // Текст подсказки «ⓘ»: описание + допустимые значения + место хранения.
-          // У старого снимка без описания остаётся подсказка про CLI.
-          tip: [
-            item.description === '' ? t('settings.hint') : item.description,
-            `${t('settings.allowed')}: ${allowedText}`,
-            `${t('settings.storage')}: ${scopeText[item.storage] ?? scopeText.default}`,
-          ].join('\n'),
+          // Типовая подсказка: назначение, затем список значений с пояснениями,
+          // внизу — где хранится действующее значение.
+          tip: {
+            purpose,
+            values: tipValues,
+            storage: `${t('settings.storage')}: ${storageLabel}`,
+          },
         }
       })
     }
@@ -542,7 +741,7 @@ window.__ModuleLoader__.load({
      * остаётся только точка. Доля зажата в [0, 1], смещение — остаток дуги.
      */
     function ringModel(progress, t) {
-      const word = typeof t === 'function' ? t('label.progress') : 'прогресс'
+      const word = typeof t === 'function' ? t('label.progress') : 'Прогресс'
       const source = progress !== null && typeof progress === 'object' ? progress : null
       const total = source === null ? 0 : Number(source.total)
       const rawRatio = source === null ? Number.NaN : Number(source.ratio)
@@ -611,21 +810,24 @@ window.__ModuleLoader__.load({
         : 'newSpec'
       const actions = hasSpec
         ? [
-          { key: 'session', label: t('action.session'), kind: 'session', disabled: options?.canStartSession !== true },
-          { key: 'switch', label: t('action.switch'), kind: 'picker' },
-          { key: 'newSpec', label: t('action.newSpec'), kind: 'input' },
+          { key: 'session', label: t('action.session'), title: t('tip.session'), kind: 'session', disabled: options?.canStartSession !== true },
+          { key: 'switch', label: t('action.switch'), title: t('tip.switch'), kind: 'picker' },
+          { key: 'newSpec', label: t('action.newSpec'), title: t('tip.newSpec'), kind: 'input' },
           // Рычаг стадии draft — `plan` (FR-001 спеки 024), затем остальные команды.
-          { key: 'plan', label: t('action.plan'), line: '/dspec plan', kind: 'command' },
-          { key: 'build', label: t('action.build'), line: '/dspec build', kind: 'command' },
-          { key: 'accept', label: t('action.accept'), line: '/dspec accept', kind: 'command' },
-          { key: 'status', label: t('action.status'), line: '/dspec', kind: 'command' },
+          { key: 'plan', label: t('action.plan'), title: t('tip.plan'), line: '/dspec plan', kind: 'command' },
+          { key: 'build', label: t('action.build'), title: t('tip.build'), line: '/dspec build', kind: 'command' },
+          { key: 'accept', label: t('action.accept'), title: t('tip.accept'), line: '/dspec accept', kind: 'command' },
+          { key: 'status', label: t('action.status'), title: t('tip.status'), line: '/dspec status', kind: 'command' },
+          // Отвязать сессию от спеки, не удаляя спеку (FR-014); без спеки нечего отвязывать.
+          { key: 'detach', label: t('action.detach'), title: t('tip.detach'), line: '/dspec detach', kind: 'command' },
         ]
         : [
-          { key: 'switch', label: t('action.switch'), kind: 'picker' },
-          { key: 'newSpec', label: t('action.newSpec'), kind: 'input' },
+          { key: 'switch', label: t('action.switch'), title: t('tip.switch'), kind: 'picker' },
+          { key: 'newSpec', label: t('action.newSpec'), title: t('tip.newSpec'), kind: 'input' },
         ]
       if (hasSpec && data.report !== '') {
-        actions.push({ key: 'report', label: t('action.report'), line: `@${data.report}`, kind: 'command' })
+        // Кнопка кладёт в композер `@<файл>`, а не команду: подсказка называет именно эту строку.
+        actions.push({ key: 'report', label: t('action.report'), title: t('tip.report').replace('@{report}', `@${data.report}`), line: `@${data.report}`, kind: 'command' })
       }
       if (hasSpec && data.stage === 'review' && openAcs) {
         const accept = actions.find((action) => action.key === 'accept')
@@ -669,7 +871,7 @@ window.__ModuleLoader__.load({
         // Переключатель «обсуждение»: текущее состояние снимка и подсказка про CLI.
         discuss,
         // Раздел настроек (FR-001): ключ, значение, область, элемент управления.
-        // Спека 025: параметры сгруппированы карточками, у каждой — подсказка «ⓘ».
+        // Спека 025: параметры сгруппированы по назначению, у каждой — подсказка «ⓘ».
         settings: {
           label: t('label.settings'),
           title: pageTitle('settings', t),
@@ -691,9 +893,9 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Позиция попапа від rect чипа: раскрытие влево, правый край по правому краю
-     * чипа, низ — над чипом с зазором 6 px. Ширина не больше 320 и не больше
-     * окна минус 24 px, left зажат в [12, innerWidth - width - 12].
+     * Позиция попапа от rect чипа: левый край по левому краю кнопки (FR-021),
+     * low — над чипом с зазором 6 px. Ширина не больше preferredWidth (и не
+     * больше окна минус 24 px), left зажат в [12, viewportWidth - width - 12].
      * Неконечные числа заменяются защитными значениями: панель не падает.
      */
     function popoverPlacement({ trigger, viewport, preferredWidth } = {}) {
@@ -707,10 +909,46 @@ window.__ModuleLoader__.load({
       const wanted = finite(preferredWidth, 320)
       const width = Math.max(0, Math.min(wanted, Math.max(0, viewportWidth - 24)))
       const maxLeft = Math.max(12, viewportWidth - width - 12)
-      const left = Math.min(Math.max(triggerRight - width, 12), maxLeft)
+      // Без left — к правому краю кнопки (минус ширина), а не к 0 окна.
+      const triggerLeft = finite(source.left, triggerRight - width)
+      // Левый край попапа по левому краю кнопки-триггера (FR-021/AC-035): не раскрытие влево.
+      const left = Math.min(Math.max(triggerLeft, 12), maxLeft)
       const bottom = viewportHeight - triggerTop + 6
       const maxHeight = Math.max(0, Math.round(viewportHeight * 0.6))
       return { left, bottom, width, maxHeight }
+    }
+
+    /**
+     * Координаты подсказки «ⓘ» от кнопки: карточка целиком в окне, с зазором
+     * от кнопки, чтобы не перекрыть её; при нехватке места выбирается сторона
+     * с большим запасом. Высота остаётся содержимому: maxHeight ограничен окном.
+     */
+    function tipPlacement({ button, viewport, width = TIP_WIDTH, height = 0 } = {}) {
+      const gap = 6
+      const margin = 8
+      const b = button !== null && typeof button === 'object' ? button : {}
+      const v = viewport !== null && typeof viewport === 'object' ? viewport : {}
+      const num = (value, fallback) => (Number.isFinite(value) ? value : fallback)
+      const vw = Math.max(0, num(v.width, 320))
+      const vh = Math.max(0, num(v.height, 640))
+      const w = Math.max(0, Math.min(num(width, TIP_WIDTH), vw - margin * 2))
+      const h = Math.max(0, num(height, 0))
+      const maxHeight = Math.max(0, vh - margin * 2)
+      const left = Math.min(Math.max(num(b.left, vw / 2) + num(b.width, 0) / 2 - w / 2, margin), Math.max(margin, vw - w - margin))
+      const topEdge = num(b.top, 0)
+      const bottomEdge = num(b.bottom, topEdge)
+      // Сначала под кнопкой; если не влезает — над ней, где места больше.
+      const below = { top: bottomEdge + gap, room: vh - margin - (bottomEdge + gap) }
+      const above = { top: topEdge - gap - h, room: topEdge - gap - margin }
+      const fit = [below, above].find((side) => side.room >= h)
+      const chosen = fit ?? (below.room >= above.room ? below : above)
+      // Высота карточки ограничена запасом выбранной стороны, а не всем окном:
+      // иначе на низком окне она перекрыла бы кнопку (AC-032).
+      const budget = Math.max(0, Math.floor(Math.min(maxHeight, chosen.room)))
+      const shownHeight = Math.min(h, budget)
+      const rawTop = chosen === below ? bottomEdge + gap : topEdge - gap - shownHeight
+      const top = Math.min(Math.max(rawTop, margin), Math.max(margin, vh - shownHeight - margin))
+      return { position: 'fixed', left: Math.round(left), top: Math.round(top), width: Math.round(w), maxHeight: budget }
     }
 
     /**
@@ -729,10 +967,31 @@ window.__ModuleLoader__.load({
       '.dspec-dot-ring-solid{box-shadow:0 0 0 1.5px currentColor}',
       '@keyframes dspec-dot-pulse{0%,100%{opacity:1}50%{opacity:.4}}',
       '@media (prefers-reduced-motion: reduce){.dspec-dot-pulse{animation:none}}',
+      // Настройки (FR-020/AC-034): один трек на всю внутреннюю ширину попапа.
+      '.dspec-settings{display:grid;grid-template-columns:minmax(0,1fr);justify-content:start;align-items:start;box-sizing:border-box;min-width:0;max-width:100%}',
+      '.dspec-popover-scroll{scrollbar-width:thin;scrollbar-color:var(--dsw-alias-border-l2) transparent}',
+      // Обводка тени — как у нативного меню в тёмной теме (gradient-shadow-text.css:25-27).
+      '.dspec-popover{--dsw-elevation-stroke-color:var(--dsw-alias-border-l1)}',
+      '.dspec-actions-row{display:flex;flex-wrap:wrap;gap:6px;width:100%}',
+      // Линия под шапкой идёт от края до края попапа, без отступов popoverScroll.
+      '.dspec-popover-head{margin:0 -18px;padding:0 18px 8px;border-bottom:1px solid var(--dsw-alias-border-l2)}',
+      '.dspec-setting .dspec-info{border-radius:50%}',
+      '.dspec-setting .dspec-info:hover,.dspec-setting .dspec-info:focus-visible{color:var(--dsw-alias-label-primary)}',
+      '.dspec-setting .dspec-info:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:2px}',
+      // Единые состояния всех элементов управления (FR-003).
+      '.dspec-ctl{font-family:inherit;transition:background-color .12s,border-color .12s,color .12s}',
+      '.dspec-ctl:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
+      '@media (hover:hover){.dspec-ctl:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover);border-color:var(--dsw-alias-border-l2)}}',
+      '.dspec-ctl:not(:disabled):active{background:var(--dsw-alias-interactive-bg-active)}',
+      '.dspec-ctl:disabled{opacity:.5;cursor:not-allowed}',
+      '@media (hover:hover){.dspec-on:not(:disabled):hover{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);opacity:.9}}',
+      '.dspec-link:not(:disabled):hover{color:var(--dsw-alias-label-primary)}',
+      '.dspec-info:not(:disabled):hover{background:var(--dsw-alias-interactive-bg-hover)}',
+      '.dspec-info:disabled{opacity:.5;cursor:not-allowed}',
     ].join('\n')
 
     const styles = {
-      wrapper: { position: 'relative', display: 'flex', justifyContent: 'flex-end' },
+      wrapper: { position: 'relative', display: 'inline-flex', alignItems: 'center' },
       bar: {
         alignItems: 'center',
         background: 'transparent',
@@ -740,9 +999,8 @@ window.__ModuleLoader__.load({
         border: 'none',
         color: 'var(--dsw-alias-label-secondary)',
         display: 'inline-flex',
-        font: '12px/18px ui-sans-serif, system-ui, sans-serif',
+        font: '12px/18px var(--dsw-font-family, ui-sans-serif, system-ui, sans-serif)',
         gap: '4px',
-        marginLeft: 'auto',
         minHeight: '28px',
         padding: '3px 8px',
       },
@@ -792,28 +1050,50 @@ window.__ModuleLoader__.load({
         // композера, координаты приходят из popoverPlacement.
         position: 'fixed',
         zIndex: 30,
-        width: '320px',
-        maxHeight: '60vh',
-        overflowY: 'auto',
-        background: 'var(--dsw-alias-bg-layer-1)',
-        border: '0.5px solid var(--dsw-alias-border-l3)',
+        // Одна и та же ширина на всех страницах: содержимое её не меняет (FR-015).
+        width: `${POPOVER_WIDTH}px`,
+        maxHeight: '64vh',
+        boxSizing: 'border-box',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+        // FR-021/AC-036: материал нативного меню выбора уровня доступа (MenuSurface,
+        // app.asar → dsh-client-ui-primitives/src/client/MenuSurface.module.css:23-31).
+        // Токены темы DSH (dsh-client-ui-theme/src/styles): design-platform.css:321/475 —
+        // заливка меню rgba(252,253,254,.7) в светлой и rgba(48,49,54,.64) в тёмной;
+        // gradient-shadow-text.css:22 — размытие меню; :25-27 — обводка тени в тёмной теме.
+        background: 'var(--dsw-menu-surface-fill, var(--dsw-specific-menu))',
+        backdropFilter: 'var(--dsw-menu-backdrop-filter, blur(40px) saturate(150%))',
+        border: '1px solid var(--dsw-alias-border-l2)',
         borderRadius: 'var(--dsw-radius-xl)',
         boxShadow: 'var(--dsw-elevation-prominent)',
-        font: '11px/1.45 ui-sans-serif, system-ui, sans-serif',
-        padding: '6px 8px',
+        color: 'var(--dsw-alias-label-primary)',
+        font: '12px/1.5 var(--dsw-font-family, ui-sans-serif, system-ui, sans-serif)',
+        padding: '6px',
         whiteSpace: 'normal',
       },
-      popoverHead: { alignItems: 'center', display: 'flex', gap: '6px', marginBottom: '4px' },
+      // Внутренняя прокрутка с отступом на величину скругления: полоса не выходит за углы.
+      popoverScroll: {
+        overflowX: 'hidden',
+        overflowY: 'auto',
+        padding: '10px 12px',
+        borderRadius: 'var(--dsw-radius-lg)',
+        flex: '1 1 auto',
+        minHeight: 0,
+        boxSizing: 'border-box',
+      },
+      popoverHead: { alignItems: 'center', display: 'flex', gap: '8px', paddingBottom: '8px' },
       // Левая часть шапки усекается первой, подписи гейтов остаются целиком.
       headerText: {
         alignItems: 'center',
         display: 'flex',
-        flex: '1 1 auto',
+        flex: '1 1 0',
         gap: '6px',
         minWidth: 0,
         overflow: 'hidden',
         whiteSpace: 'nowrap',
       },
+      headerId: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' },
       headerGates: { display: 'inline-flex', flex: '0 0 auto', gap: '6px' },
       gateLabel: { fontWeight: 600, whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' },
       close: {
@@ -837,24 +1117,36 @@ window.__ModuleLoader__.load({
         marginTop: '4px',
         paddingTop: '4px',
       },
+      // Строка данных (FR-017/AC-030): одна высота 32px, общий ритм и выравнивание по центру;
+      // полоса прогресса и кнопка обсуждения вложены в value и строку не растягивают.
       row: {
         alignItems: 'center',
+        boxSizing: 'border-box',
         display: 'grid',
         gap: '8px',
-        gridTemplateColumns: 'minmax(92px, 38%) 1fr',
-        minHeight: '20px',
+        gridTemplateColumns: 'minmax(92px, 38%) minmax(0, 1fr)',
+        height: ROW_HEIGHT,
+        lineHeight: '18px',
+        minHeight: ROW_HEIGHT,
+        padding: '0',
       },
-      key: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px' },
+      key: { alignItems: 'center', color: 'var(--dsw-alias-label-tertiary)', display: 'flex', fontSize: '11px', lineHeight: '18px', minWidth: 0 },
       value: {
+        alignItems: 'center',
         color: 'var(--dsw-alias-label-primary)',
+        display: 'flex',
         fontSize: '11px',
         fontVariantNumeric: 'tabular-nums',
+        justifyContent: 'flex-end',
+        lineHeight: '18px',
         minWidth: 0,
         overflow: 'hidden',
         textAlign: 'right',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
       },
+      // Кнопка/текст в строке обсуждения не выше строки: 24px плюс поля внутри 32px.
+      rowButton: { maxHeight: '28px', minHeight: '0' },
       barOuter: {
         background: 'var(--dsw-alias-bg-layer-2)',
         borderRadius: '2px',
@@ -874,10 +1166,18 @@ window.__ModuleLoader__.load({
         marginRight: '6px',
         padding: '0 6px',
       },
-      actions: { display: 'flex', marginTop: '8px', overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none' },
-      // marginLeft:auto прижимает ряд вправо, когда кнопки влезают; при переполнении
-      // автоотступ становится нулём, и прокрутка начинается с первой кнопки.
-      actionsRow: { display: 'flex', flex: '0 0 auto', gap: '4px', marginLeft: 'auto' },
+      actions: { display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '10px' },
+      actionsRow: { display: 'flex', flexWrap: 'wrap', gap: '6px', width: '100%' },
+      actionsSecondary: { display: 'flex', flexWrap: 'wrap', gap: '6px', width: '100%', paddingTop: '2px' },
+      actionButton: { flex: '1 1 auto', minWidth: 0, justifyContent: 'center', textAlign: 'center' },
+      // Заголовок блока кнопок: нижний регистр, приглушённый, отделяет группы (FR-012).
+      actionLabel: {
+        color: 'var(--dsw-alias-label-tertiary)',
+        fontSize: '11px',
+        fontWeight: 500,
+        letterSpacing: '0.02em',
+        marginBottom: '4px',
+      },
       picker: { display: 'flex', flexDirection: 'column', gap: '2px', marginTop: '8px' },
       pickerHead: { display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '2px' },
       pickerList: { display: 'flex', flexDirection: 'column', maxHeight: '132px', overflowY: 'auto' },
@@ -908,42 +1208,47 @@ window.__ModuleLoader__.load({
       inputLabel: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px', marginBottom: '2px' },
       input: {
         background: 'var(--dsw-alias-bg-layer-2)',
-        border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '6px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-md)',
         color: 'var(--dsw-alias-label-primary)',
         font: 'inherit',
-        padding: '3px 6px',
+        maxWidth: '100%',
+        minHeight: '24px',
+        padding: '2px 6px',
         width: '100%',
         boxSizing: 'border-box',
       },
       button: {
         background: 'var(--dsw-alias-bg-layer-2)',
-        border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '6px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-md)',
         color: 'var(--dsw-alias-label-primary)',
         cursor: 'pointer',
         flex: '0 0 auto',
         font: 'inherit',
-        padding: '2px 6px',
+        minHeight: '28px',
+        padding: '4px 10px',
         whiteSpace: 'nowrap',
       },
       buttonPrimary: {
         background: 'var(--dsw-alias-brand-primary)',
         border: '1px solid var(--dsw-alias-brand-primary)',
-        color: 'var(--dsw-alias-bg-layer-1)',
-        borderRadius: '6px',
+        color: 'var(--dsw-alias-label-primary-foreground, var(--dsw-alias-bg-layer-1))',
+        borderRadius: 'var(--dsw-radius-md)',
         cursor: 'pointer',
         flex: '0 0 auto',
         font: 'inherit',
-        padding: '2px 6px',
+        minHeight: '28px',
+        padding: '4px 10px',
         whiteSpace: 'nowrap',
       },
       warn: { color: 'var(--dsw-alias-state-warn-primary)', marginTop: '6px' },      error: { color: 'var(--dsw-alias-state-error-primary)', marginTop: '6px' },
       checks: { color: 'var(--dsw-alias-state-warn-primary)' },
       // Область действия на карточке: «спека», «общее» или «умолчание».
-      scope: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '10px', whiteSpace: 'nowrap' },
-      // Шапка страницы попапа (спека 025, FR-001): «назад · заголовок».
-      pageHead: { alignItems: 'center', display: 'flex', gap: '6px', marginBottom: '6px' },
+      scope: { color: 'var(--dsw-alias-label-tertiary)', fontSize: '11px', whiteSpace: 'nowrap' },
+      // Шапка страницы попапа (FR-018/AC-031): под линией popoverHead и над контентом
+      // одинаковый зазор 10px; кнопка «Назад» не касается линии и не перекрывает её.
+      pageHead: { alignItems: 'center', display: 'flex', gap: '6px', marginBottom: '10px', marginTop: '10px', padding: '0 2px' },
       pageTitle: {
         color: 'var(--dsw-alias-label-primary)',
         flex: '1 1 auto',
@@ -964,122 +1269,206 @@ window.__ModuleLoader__.load({
         padding: '0 2px',
       },
       page: { display: 'flex', flexDirection: 'column', gap: '6px' },
-      // Карточка настройки (FR-003): название с «ⓘ», управление, вторая строка.
-      card: {
-        background: 'var(--dsw-alias-bg-layer-2)',
-        border: '0.5px solid var(--dsw-alias-border-l1)',
-        borderRadius: '8px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '3px',
-        padding: '4px 6px',
-        position: 'relative',
+      // Внутренняя колонка настроек: ширина ограничена шириной попапа.
+      settingsPage: { boxSizing: 'border-box', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '4px', justifyContent: 'start', alignItems: 'start', minWidth: 0, maxWidth: '100%', width: '100%' },
+      settingsColumn: { boxSizing: 'border-box', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '4px', minWidth: 0, width: '100%' },
+      // Длинные слова не выходят за колонку и не расширяют попап.
+      // FR-022: название с «ⓘ» и выбранное значение — в одной строке; второй столбец по ширине контрола.
+      settingsRow: {
+        alignItems: 'center',
+        boxSizing: 'border-box',
+        display: 'grid',
+        fontSize: '12px',
+        gap: '4px 8px',
+        gridTemplateColumns: 'minmax(0, 1fr) auto',
+        minWidth: 0,
+        overflowWrap: 'anywhere',
+        padding: '5px 0',
+        width: '100%',
       },
+      settingsGroup: { display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0 },
+      settingsGroupSeparator: {
+        borderTop: '1px solid var(--dsw-alias-separator-primary, var(--dsw-alias-border-l2))',
+        marginTop: '4px',
+        paddingTop: '10px',
+      },
+      settingsGroupTitle: {
+        alignItems: 'baseline',
+        color: 'var(--dsw-alias-label-secondary)',
+        display: 'flex',
+        fontSize: '11px',
+        fontWeight: 600,
+        gap: '5px',
+        padding: '0 0 4px',
+      },
+      settingsCount: { fontWeight: 400, opacity: 0.8 },
       cardHead: { alignItems: 'center', display: 'flex', gap: '4px', minWidth: 0 },
       cardTitle: {
         color: 'var(--dsw-alias-label-primary)',
-        flex: '1 1 auto',
+        flex: '0 1 auto',
         fontWeight: 500,
         minWidth: 0,
-        overflow: 'hidden',
-        textOverflow: 'ellipsis',
-        whiteSpace: 'nowrap',
+        overflowWrap: 'anywhere',
+        whiteSpace: 'normal',
       },
+      // Контрол не шире своей ячейки: длинный select не выходит за пределы попапа.
+      controlCell: { alignItems: 'center', display: 'flex', justifyContent: 'flex-end', minWidth: 0, maxWidth: '100%', width: 'auto' },
       cardFoot: {
         alignItems: 'center',
         color: 'var(--dsw-alias-label-tertiary)',
         display: 'flex',
         flexWrap: 'wrap',
-        fontSize: '10px',
-        gap: '6px',
+        fontSize: '11px',
+        gap: '4px 8px',
+        gridColumn: '1 / -1',
+        minWidth: 0,
       },
       // Вторичное действие — приглушённый текст-кнопка, не мешает чтению.
       linkButton: {
+        alignItems: 'center',
         background: 'transparent',
         border: 'none',
-        color: 'inherit',
+        borderRadius: 'var(--dsw-radius-sm)',
+        color: 'var(--dsw-alias-label-secondary)',
         cursor: 'pointer',
+        display: 'inline-flex',
         font: 'inherit',
-        padding: 0,
-        textDecoration: 'underline',
-        textUnderlineOffset: '2px',
+        minHeight: '24px',
+        padding: '0 2px',
       },
-      // «ⓘ»: кнопка-иконка 12×12, открывает карточку по наведению и по фокусу.
+      // «ⓘ»: кнопка-иконка 14×14 в поле 24×24, открывает карточку по наведению и по фокусу.
       infoButton: {
+        flexShrink: 0,
+        alignItems: 'center',
         background: 'transparent',
         border: 'none',
         borderRadius: '50%',
         color: 'var(--dsw-alias-label-tertiary)',
         cursor: 'help',
+        display: 'inline-flex',
         flex: '0 0 auto',
-        fontSize: '11px',
-        height: '12px',
-        lineHeight: '12px',
+        fontSize: '12px',
+        height: '24px',
+        justifyContent: 'center',
+        lineHeight: '24px',
+        minHeight: '24px',
         padding: 0,
         textAlign: 'center',
-        width: '12px',
+        width: '24px',
       },
-      // Карточка подсказки: под строкой, поверх соседей, не обрезается.
+      // Карточка подсказки: портал в document.body, fixed от кнопки, поверх попапа.
       infoCard: {
         background: 'var(--dsw-alias-bg-layer-1)',
-        border: '0.5px solid var(--dsw-alias-border-l3)',
-        borderRadius: '6px',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-lg)',
+        boxSizing: 'border-box',
         boxShadow: 'var(--dsw-elevation-prominent)',
         color: 'var(--dsw-alias-label-secondary)',
-        fontSize: '10px',
-        left: 0,
-        lineHeight: '1.4',
-        maxWidth: '280px',
-        padding: '4px 6px',
-        position: 'absolute',
-        right: 0,
-        top: '100%',
-        whiteSpace: 'pre-line',
+        fontSize: '12px',
+        lineHeight: '1.5',
+        // Ширина приходит из tipPlacement (TIP_WIDTH = 320, в узком окне — до 280): обычный перенос
+        // по словам; anywhere — только для слов длиннее строки (AC-032, FR-019).
+        overflowWrap: 'anywhere',
+        overflowY: 'auto',
+        padding: '12px 14px',
+        position: 'fixed',
+        whiteSpace: 'normal',
         zIndex: 40,
+      },
+      // Описание параметра — обычный абзац: заливка/рамка не нужны, line-height 1.5.
+      infoPurpose: { color: 'var(--dsw-alias-label-primary)', margin: '0', overflowWrap: 'break-word', wordBreak: 'normal' },
+      // Список опций: значение — выделенная колонка (code), пояснение — справа от него.
+      infoList: { display: 'flex', flexDirection: 'column', gap: '6px', listStyle: 'none', margin: '10px 0 0', padding: '0' },
+      infoItem: { alignItems: 'baseline', columnGap: '8px', display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', rowGap: '2px' },
+      infoCode: {
+        background: 'var(--dsw-alias-bg-layer-2)',
+        borderRadius: 'var(--dsw-radius-sm)',
+        color: 'var(--dsw-alias-label-primary)',
+        fontFamily: 'var(--dsw-font-family-mono, ui-monospace, monospace)',
+        fontSize: '11px',
+        fontWeight: 600,
+        justifySelf: 'start',
+        padding: '1px 5px',
+        whiteSpace: 'nowrap',
+      },
+      infoText: { lineHeight: '1.45', minWidth: 0, overflowWrap: 'break-word' },
+      // «Хранится: …» — отдельная строка после списка, с отступом и разделителем.
+      infoStorage: {
+        borderTop: '1px solid var(--dsw-alias-border-l1)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: '11px',
+        marginTop: '10px',
+        paddingTop: '8px',
+      },
+      select: {
+        background: 'var(--dsw-alias-bg-layer-2)',
+        boxSizing: 'border-box',
+        border: '1px solid var(--dsw-alias-border-l2)',
+        borderRadius: 'var(--dsw-radius-md)',
+        color: 'var(--dsw-alias-label-primary)',
+        cursor: 'pointer',
+        font: 'inherit',
+        minHeight: '28px',
+        // 120px: длинное значение не выдавливает название в 296px; короткое список занимает по содержимому.
+        maxWidth: 'min(120px, 100%)',
+        padding: '3px 8px',
+        width: '100%',
       },
       // Сегменты: кнопки-варианты, активный подсвечен заливкой.
       segments: { display: 'flex', gap: '2px', flexWrap: 'wrap' },
       segment: {
+        alignItems: 'center',
         background: 'transparent',
         border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '999px',
+        borderRadius: 'var(--dsw-radius-md)',
         color: 'var(--dsw-alias-label-secondary)',
         cursor: 'pointer',
+        display: 'inline-flex',
         flex: '0 0 auto',
         font: 'inherit',
-        padding: '0 6px',
+        justifyContent: 'center',
+        minHeight: '24px',
+        padding: '0 8px',
       },
       segmentActive: {
+        alignItems: 'center',
         background: 'var(--dsw-alias-brand-primary)',
         border: '1px solid var(--dsw-alias-brand-primary)',
-        borderRadius: '999px',
-        color: 'var(--dsw-alias-bg-layer-1)',
+        borderRadius: 'var(--dsw-radius-md)',
+        color: 'var(--dsw-alias-label-primary-foreground, var(--dsw-alias-bg-layer-1))',
         cursor: 'pointer',
+        display: 'inline-flex',
         flex: '0 0 auto',
         font: 'inherit',
-        padding: '0 6px',
+        justifyContent: 'center',
+        minHeight: '24px',
+        padding: '0 8px',
       },
       // Поле с шагом: «−» [значение] «+», без кнопки «ок».
-      stepper: { alignItems: 'center', display: 'flex', gap: '2px' },
+      stepper: { alignItems: 'center', display: 'flex', gap: '2px', maxWidth: '100%' },
       stepButton: {
         background: 'var(--dsw-alias-bg-layer-1)',
+        boxSizing: 'border-box',
         border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '4px',
+        borderRadius: 'var(--dsw-radius-md)',
         color: 'var(--dsw-alias-label-primary)',
         cursor: 'pointer',
         flex: '0 0 auto',
         font: 'inherit',
-        lineHeight: '14px',
-        minWidth: '16px',
-        padding: '0 3px',
+        lineHeight: '22px',
+        minHeight: '24px',
+        minWidth: '24px',
+        padding: '0 4px',
         textAlign: 'center',
       },
       stepInput: {
         background: 'var(--dsw-alias-bg-layer-1)',
+        boxSizing: 'border-box',
         border: '1px solid var(--dsw-alias-border-l1)',
-        borderRadius: '4px',
+        borderRadius: 'var(--dsw-radius-md)',
         color: 'var(--dsw-alias-label-primary)',
         font: 'inherit',
+        minHeight: '24px',
         padding: '0 4px',
         textAlign: 'center',
         width: '44px',
@@ -1090,7 +1479,7 @@ window.__ModuleLoader__.load({
       neutral: 'var(--dsw-alias-label-tertiary)',
       warn: 'var(--dsw-alias-state-warn-primary)',
       active: 'var(--dsw-alias-state-business-primary, var(--dsw-alias-brand-primary))',
-      ok: 'var(--dsw-alias-state-success-primary, #2f9e44)',
+      ok: 'var(--dsw-alias-state-success-primary, var(--dsw-alias-brand-primary))',
       error: 'var(--dsw-alias-state-error-primary)',
     }
 
@@ -1175,33 +1564,108 @@ window.__ModuleLoader__.load({
     }
 
     /**
-     * Подсказка «ⓘ» (спека 025, FR-004): кнопка 12×12 с `aria-describedby`,
-     * карточка раскрывается под строкой по наведению и по фокусу (AC-011,
-     * AC-012) и закрывается по уходу курсора, `blur`, `Esc` и нажатию (AC-013).
-     * Текст = описание + «Допустимо: …» + «Хранится: …»; карточка стоит ниже
-     * элемента управления (`top: 100%`) и не перекрывает его.
+     * Подсказка информации: кнопка-иконка с `aria-describedby`, карточка в
+     * портале по наведению/фокусу. Без нативного `title` — он перекрывал бы
+     * карточку. Текст типовой: назначение, список значений с пояснениями, хранение.
      */
-    function InfoTip({ id, text, label, title, t }) {
+    function InfoTip({ id, tip, label, t }) {
       const [open, setOpen] = React.useState(false)
       const [hovered, setHovered] = React.useState(false)
       const [focused, setFocused] = React.useState(false)
+      const [place, setPlace] = React.useState(null)
+      const buttonRef = React.useRef(null)
+      const cardRef = React.useRef(null)
+      const leaveTimer = React.useRef(null)
       const tipId = `${id}-tip`
       // Карточка видна, пока курсор на «ⓘ» или на самой карточке, либо пока
       // фокус с клавиатуры на «ⓘ»: уход курсора и блюр закрывают её.
       const shown = hovered || focused
+      const hide = () => { setHovered(false); setFocused(false); setOpen(false); setPlace(null) }
+      const cancelLeave = () => {
+        if (leaveTimer.current !== null) {
+          clearTimeout(leaveTimer.current)
+          leaveTimer.current = null
+        }
+      }
+      // Зазор между «ⓘ» и карточкой: уход с кнопки закрывает подсказку не сразу,
+      // чтобы курсор успел перейти на карточку в портале.
+      const scheduleLeave = () => {
+        cancelLeave()
+        leaveTimer.current = setTimeout(() => {
+          leaveTimer.current = null
+          setHovered(false)
+          if (!focused) setOpen(false)
+        }, 160)
+      }
+      // Карточка в портале: координаты от кнопки в координатах окна. Высота
+      // берётся у самой карточки, чтобы влезть целиком, а не прокручиваться.
+      const measure = () => {
+        const button = buttonRef.current?.getBoundingClientRect?.()
+        if (button === null || button === undefined) return
+        const viewport = { width: window.innerWidth, height: window.innerHeight }
+        // Ширина подсказки: 320px, но не шире окна минус поля 8px с каждой стороны (AC-032).
+        const width = Math.max(0, Math.min(TIP_WIDTH, viewport.width - 16))
+        const card = cardRef.current
+        if (card !== null && card !== undefined) card.style.width = `${width}px`
+        const height = card?.getBoundingClientRect?.().height ?? 0
+        setPlace(tipPlacement({ button, viewport, width, height }))
+      }
+      React.useEffect(() => {
+        if (!shown) return undefined
+        measure()
+        if (typeof window === 'undefined') return undefined
+        // Прокрутка любого контейнера и смена размера окна: карточка прячется,
+        // чтобы не остаться над чужим местом. Escape — раньше страницы.
+        const onScroll = () => hide()
+        const onKey = (event) => {
+          if (event.key !== 'Escape') return
+          event.preventDefault?.()
+          event.stopPropagation?.()
+          hide()
+        }
+        window.addEventListener('resize', onScroll)
+        window.addEventListener('scroll', onScroll, true)
+        document.addEventListener('keydown', onKey, true)
+        return () => {
+          cancelLeave()
+          window.removeEventListener('resize', onScroll)
+          window.removeEventListener('scroll', onScroll, true)
+          document.removeEventListener('keydown', onKey, true)
+        }
+      }, [shown])
+      const values = Array.isArray(tip?.values) ? tip.values : []
+      const card = shown
+        ? h('div', {
+          ref: cardRef,
+          id: tipId,
+          role: 'tooltip',
+          // Пока координат нет, карточка не видна: без кадра в левом верхнем углу.
+          style: place === null ? { ...styles.infoCard, visibility: 'hidden' } : { ...styles.infoCard, ...place },
+          onMouseEnter: () => { cancelLeave(); setHovered(true); setOpen(true) },
+          onMouseLeave: () => { scheduleLeave() },
+        },
+        h('p', { style: styles.infoPurpose }, tip?.purpose ?? ''),
+        values.length > 0
+          ? h('ul', { style: styles.infoList },
+            ...values.map((row) => h('li', { key: row.value, style: styles.infoItem },
+              h('code', { style: styles.infoCode }, row.value),
+              row.text === '' ? null : h('span', { style: styles.infoText }, row.text))))
+          : null,
+        tip?.storage === undefined || tip.storage === '' ? null : h('div', { style: styles.infoStorage }, tip.storage))
+        : null
       return h('span', {
         style: { position: 'relative', display: 'inline-flex', flex: '0 0 auto' },
-        onMouseEnter: () => { setHovered(true); setOpen(true) },
-        onMouseLeave: () => { setHovered(false); if (!focused) setOpen(false) },
+        onMouseEnter: () => { cancelLeave(); setHovered(true); setOpen(true) },
+        onMouseLeave: () => { scheduleLeave() },
       },
       h('button', {
+        ref: buttonRef,
         type: 'button',
-        className: 'dspec-info',
+        className: 'dspec-info dspec-ctl',
         style: styles.infoButton,
         'aria-label': label,
         'aria-describedby': shown ? tipId : undefined,
         'aria-expanded': shown,
-        title,
         onFocus: () => { setFocused(true); setOpen(true) },
         onBlur: () => { setFocused(false); if (!hovered) setOpen(false) },
         onKeyDown: (event) => {
@@ -1212,10 +1676,22 @@ window.__ModuleLoader__.load({
           setFocused(false)
           setOpen(false)
         },
-        onClick: () => { setHovered(false); setFocused(false); setOpen(false) },
-      }, 'ⓘ'),
+        onClick: hide,
+      },
+      h('svg', {
+        width: 14,
+        height: 14,
+        viewBox: '0 0 16 16',
+        fill: 'none',
+        'aria-hidden': true,
+        style: { display: 'block' },
+      },
+      h('circle', { cx: 8, cy: 8, r: 6.25, stroke: 'currentColor', strokeWidth: 1.25 }),
+      h('path', { d: 'M8 7.2v3.3M8 5.1v.1', stroke: 'currentColor', strokeWidth: 1.5, strokeLinecap: 'round' }))),
       shown || open
-        ? h('div', { id: tipId, role: 'tooltip', style: styles.infoCard }, text)
+        ? (typeof document === 'undefined' || document.body === null || document.body === undefined
+          ? card
+          : createPortal(card, document.body))
         : null)
     }
 
@@ -1225,11 +1701,12 @@ window.__ModuleLoader__.load({
       return h('button', {
         type: 'button',
         role: 'switch',
+        className: on ? 'dspec-ctl dspec-toggle dspec-on' : 'dspec-ctl dspec-toggle',
         style: on ? styles.buttonPrimary : styles.button,
         disabled: item.disabled,
         'aria-checked': on,
-        title: `${item.title}: ${item.next}`,
-        'aria-label': `${t('settings.toggle')}: ${item.title}`,
+        title: item.tips.toggle,
+        'aria-label': `${item.label}: ${t('settings.toggle')}`,
         onClick: () => run(item.line(item.next)),
       }, item.value)
     }
@@ -1240,10 +1717,12 @@ window.__ModuleLoader__.load({
         ...item.allowed.map((option) => h('button', {
           key: option,
           type: 'button',
+          className: option === item.value ? 'dspec-ctl dspec-seg dspec-on' : 'dspec-ctl dspec-seg',
           style: option === item.value ? styles.segmentActive : styles.segment,
           disabled: item.disabled,
           'aria-pressed': option === item.value,
-          'aria-label': `${item.title}: ${option}`,
+          'aria-label': `${item.label}: ${option}`,
+          title: item.tips.option(option),
           onClick: () => {
             if (option === item.value) return
             run(item.line(option))
@@ -1273,9 +1752,11 @@ window.__ModuleLoader__.load({
       return h('span', { style: styles.stepper },
         h('button', {
           type: 'button',
+          className: 'dspec-ctl dspec-step',
           style: styles.stepButton,
           disabled: item.disabled,
-          'aria-label': `${t('settings.decrease')}: ${item.title}`,
+          'aria-label': `${item.label}: ${t('settings.decrease')}`,
+          title: item.tips.decrease,
           onClick: () => shift(-1),
         }, '−'),
         h('input', {
@@ -1283,8 +1764,10 @@ window.__ModuleLoader__.load({
           step: item.step,
           value: shown,
           disabled: item.disabled,
+          className: 'dspec-ctl dspec-input dspec-step-input',
           style: styles.stepInput,
-          'aria-label': item.title,
+          'aria-label': item.label,
+          title: item.tips.fieldNote,
           onChange: (event) => setTyped(event.target.value),
           onKeyDown: (event) => {
             if (event.key !== 'Enter') return
@@ -1294,15 +1777,17 @@ window.__ModuleLoader__.load({
         }),
         h('button', {
           type: 'button',
+          className: 'dspec-ctl dspec-step',
           style: styles.stepButton,
           disabled: item.disabled,
-          'aria-label': `${t('settings.increase')}: ${item.title}`,
+          'aria-label': `${item.label}: ${t('settings.increase')}`,
+          title: item.tips.increase,
           onClick: () => shift(1),
         }, '+'))
     }
 
     /** Поле списка (`roles`): текст через запятую, применение по `Enter`. */
-    function TextControl({ item, run }) {
+    function TextControl({ item, t, run }) {
       const [typed, setTyped] = React.useState(null)
       const apply = (value) => {
         const text = String(value ?? '').trim()
@@ -1311,10 +1796,12 @@ window.__ModuleLoader__.load({
       }
       return h('input', {
         type: 'text',
-        value: typed === null ? item.value : typed,
-        disabled: item.disabled,
-        style: { ...styles.input, padding: '1px 4px' },
-        'aria-label': item.title,
+          value: typed === null ? item.value : typed,
+          disabled: item.disabled,
+        title: item.tips.fieldNote,
+          className: 'dspec-ctl dspec-input',
+          style: { ...styles.input, boxSizing: 'border-box', maxWidth: '100%', padding: '1px 4px' },
+          'aria-label': item.label,
         onChange: (event) => setTyped(event.target.value),
         onKeyDown: (event) => {
           if (event.key !== 'Enter') return
@@ -1324,52 +1811,66 @@ window.__ModuleLoader__.load({
       })
     }
 
+    /** Выпадающий список значения: первым идёт «По умолчанию (…)» / «Глобальное (…)». */
+    function SelectControl({ item, t, run }) {
+      const selected = item.scope === 'spec' ? item.value : '__inherit__'
+      const onChange = (event) => {
+        const next = event.target.value
+        if (next === '__inherit__') {
+          if (item.scope === 'spec' && item.resettable) run(item.resetLine)
+          return
+        }
+        if (item.scope === 'spec' && next === item.value) return
+        run(item.line(next))
+      }
+      return h('select', {
+        className: 'dspec-ctl dspec-select',
+        style: styles.select,
+        value: selected,
+        disabled: item.disabled,
+        title: item.tips.select,
+        'aria-label': item.label,
+        onChange,
+      },
+      h('option', { value: '__inherit__' }, item.inheritLabel),
+      ...item.allowed.map((option) => h('option', { key: option, value: option }, option)))
+    }
+
     /**
-     * Карточка настройки (FR-003, AC-007…AC-010): название с «ⓘ», элемент
-     * управления по типу, вторая строка — область действия и вторичные действия
-     * «убрать своё значение» (только при `resettable`) и «сделать общим».
-     * Настройка применяется сразу: каждое действие — команда `/dspec settings …`.
+     * Строка настройки: название с иконкой-подсказкой, контрол и вторичное
+     * действие «Сохранить глобально». Значение уходит командой `/dspec settings …`.
      */
     function SettingCard({ item, t, run }) {
-      const control = item.control === 'segments'
-        ? h(SegmentsControl, { item, run })
-        : item.control === 'toggle'
-          ? h(ToggleControl, { item, t, run })
-          : item.control === 'number'
-            ? h(StepperControl, { item, t, run })
-            : h(TextControl, { item, run })
-      return h('div', { key: item.key, style: styles.card },
+      const control = item.control === 'select'
+        ? h(SelectControl, { item, t, run })
+        : item.control === 'number'
+          ? h(StepperControl, { item, t, run })
+          : h(TextControl, { item, t, run })
+      return h('div', { key: item.key, className: 'dspec-setting', style: styles.settingsRow },
         h('div', { style: styles.cardHead },
-          h('span', { style: styles.cardTitle, title: item.title }, item.label),
+          // Название — по ширине текста и не тянется: «ⓘ» примыкает сразу за ним, лишнее место остаётся справа.
+          h('span', { style: styles.cardTitle, title: item.label }, item.label),
           h(InfoTip, {
             id: `dspec-set-${item.key}`,
-            text: item.tip,
+            tip: item.tip,
             label: `${t('settings.info')}: ${item.label}`,
-            title: t('settings.infoTitle'),
             t,
           })),
-        control,
+        h('div', { style: styles.controlCell }, control),
         h('div', { style: styles.cardFoot },
           // Область действия — подпись второй строки: спека, общее, умолчание.
           h('span', { style: styles.scope, title: item.hint }, item.scopeLabel),
-          // «Убрать своё значение» есть только у своего значения спеки (AC-009).
-          item.resettable
-            ? h('button', {
+          // Значение для всех спек: пишется в `.dspec/config.json`.
+          item.scope === 'common'
+            ? null
+            : h('button', {
               type: 'button',
+              className: 'dspec-link dspec-ctl',
               style: styles.linkButton,
-              title: t('settings.resetTitle'),
-              'aria-label': `${t('settings.remove')}: ${item.title}`,
-              onClick: () => run(item.resetLine),
-            }, t('settings.remove'))
-            : null,
-          // Значение для всех спек: пишется в `.dspec/config.json` (AC-010).
-          h('button', {
-            type: 'button',
-            style: styles.linkButton,
-            title: t('settings.saveCommonTitle'),
-            'aria-label': `${t('settings.makeCommon')}: ${item.title}`,
-            onClick: () => run(item.commonLine(item.value)),
-          }, t('settings.makeCommon'))))
+              title: item.tips.saveCommon,
+              'aria-label': `${t('settings.makeCommon')}: ${item.title}`,
+              onClick: () => run(item.commonLine(item.value)),
+            }, t('settings.makeCommon'))))
     }
 
     /**
@@ -1377,17 +1878,29 @@ window.__ModuleLoader__.load({
      * группах по назначению. Шапку «назад · Настройки» рисует страница попапа,
      * блока данных спеки, сессии и предупреждений здесь нет (AC-002).
      */
+
     function SettingsPage({ model, t, run }) {
       const groups = Array.isArray(model.groups) ? model.groups : []
-      return h('div', { key: 'settings-page', style: styles.page },
-        model.empty
-          ? h('div', { style: styles.groupTitle }, t('settings.empty'))
-          : groups.map((group) => h('div', { key: group.key, style: styles.group },
-            h('div', { style: styles.groupTitle }, group.label),
-            ...group.items.map((item) => h(SettingCard, { key: item.key, item, t, run })))),
-        // Без активной спеки записать значение в спеку некуда — оно общее
-        // (`/dspec settings <ключ>=<значение>`), и это сказано прямо (AC-009).
-        model.hasSpec ? null : h('div', { style: styles.cardFoot }, model.noSpec))
+      // Спека 027 (FR-002): заголовок группы с числом настроек — только когда
+      // групп больше одной; заголовок групп и есть навигация.
+      const many = groups.length > 1
+      const body = model.empty
+        ? h('div', { key: 'settings-empty', style: styles.groupTitle }, t('settings.empty'))
+        : groups.map((group, index) => h('div', {
+          key: group.key,
+          className: 'dspec-settings-group',
+          style: index > 0 ? { ...styles.settingsGroup, ...styles.settingsGroupSeparator } : styles.settingsGroup,
+        },
+          many
+            ? h('div', { key: 'title', style: styles.settingsGroupTitle },
+              h('span', { title: group.label }, group.label),
+              h('span', { style: styles.settingsCount }, String(group.items.length)))
+            : null,
+          ...group.items.map((item) => h(SettingCard, { key: item.key, item, t, run }))))
+      const content = h('div', { key: 'settings-cards', style: styles.settingsColumn }, ...body)
+      const column = h('div', { className: 'dspec-settings', style: styles.settingsPage }, content,
+        model.hasSpec ? null : h('div', { style: { ...styles.cardFoot, padding: '0', width: '100%' } }, model.noSpec))
+      return h('div', { key: 'settings-page', style: styles.page }, column)
     }
 
     /**
@@ -1436,15 +1949,16 @@ window.__ModuleLoader__.load({
         const discuss = model.discuss
         facts.push(h('div', { key: 'discuss', style: styles.row },
           h('span', { style: styles.key, title: discuss.title }, discuss.label),
-          h('span', { style: { ...styles.value, display: 'flex', alignItems: 'center', gap: '4px' } },
+          h('span', { style: styles.value },
             h('span', { style: { flex: '1 1 auto', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' } }, discuss.text),
             h('button', {
               type: 'button',
-              style: discuss.pressed ? styles.buttonPrimary : styles.button,
+              className: discuss.pressed ? 'dspec-ctl dspec-on dspec-discuss' : 'dspec-ctl dspec-discuss',
+              style: { ...(discuss.pressed ? styles.buttonPrimary : styles.button), ...styles.rowButton },
               disabled: discuss.disabled,
               'aria-pressed': discuss.pressed,
-              title: discuss.hint,
-              'aria-label': discuss.hint,
+              title: discuss.title,
+              'aria-label': discuss.title,
               onClick: () => toggleDiscuss(),
             }, discuss.label))))
         sections.push(h('div', { key: 'facts', style: styles.group }, ...facts))
@@ -1513,6 +2027,7 @@ window.__ModuleLoader__.load({
         type: 'button',
         style: styles.button,
         'aria-label': t('settings.back'),
+        title: t('tip.back'),
         onClick: () => setPage('actions'),
       }, `← ${t('settings.back')}`)
       // Шапка страницы: «назад · заголовок». Список действий — без заголовка.
@@ -1528,6 +2043,9 @@ window.__ModuleLoader__.load({
               key: spec.id,
               type: 'button',
               style: styles.pickerRow,
+              // Правая часть показывает id, topic и stage: для незрячих номер всегда назван.
+              title: `${t('tip.switchSpec')}: ${spec.id} — ${spec.topic === '' ? t('label.empty') : spec.topic} (${spec.stage === '' ? t('label.empty') : spec.stage})`,
+              'aria-label': `${t('tip.switchSpec')}: ${spec.id} — ${spec.topic === '' ? t('label.empty') : spec.topic} (${spec.stage === '' ? t('label.empty') : spec.stage})`,
               onClick: () => chooseSpec(spec),
             },
             h('span', { style: styles.pickerId }, spec.id),
@@ -1536,14 +2054,15 @@ window.__ModuleLoader__.load({
         : page === 'input'
           ? h('div', { style: styles.page },
             h('label', { style: styles.inputLabel, htmlFor: 'dspec-new-spec' }, t('prompt.newSpec')),
-            h('input', {
-              id: 'dspec-new-spec',
-              type: 'text',
-              autoFocus: true,
-              value: draft,
-              style: styles.input,
-              'aria-label': t('prompt.newSpec'),
-              onChange: (event) => setDraft(event.target.value),
+              h('input', {
+                id: 'dspec-new-spec',
+                type: 'text',
+                autoFocus: true,
+                value: draft,
+                style: styles.input,
+                'aria-label': t('prompt.newSpec'),
+                title: t('tip.createSpec'),
+                onChange: (event) => setDraft(event.target.value),
               onKeyDown: (event) => {
                 if (event.key !== 'Enter') return
                 event.preventDefault?.()
@@ -1555,22 +2074,49 @@ window.__ModuleLoader__.load({
                 type: 'button',
                 style: styles.buttonPrimary,
                 disabled: draft.trim() === '',
+                title: t('tip.createSpec'),
+                'aria-label': t('tip.createSpec'),
                 onClick: () => submitNewSpec(),
               }, t('action.newSpec'))))
           : page === 'settings'
             ? h(SettingsPage, { model: model.settings, t, run })
             : null
       // Ряд действий: только у списка действий, на страницах его нет (AC-004).
+      // Два ряда: движение спеки (plan → build → accept) и дополнительные действия.
+      const movementKeys = ['plan', 'build', 'accept']
+      const movementActions = model.actions.filter((action) => movementKeys.includes(action.key))
+      const extraActions = model.actions.filter((action) => !movementKeys.includes(action.key))
+      // Простой нативный тултип (FR-014): полная команда и краткое назначение.
+      const actionButton = (action) => {
+        const tip = action.title ?? (action.line === undefined ? action.label : `${action.line} — ${action.label}`)
+        return h('button', {
+          key: action.key,
+          type: 'button',
+          className: action.primary ? 'dspec-ctl dspec-on dspec-action' : 'dspec-ctl dspec-action',
+          style: {
+            ...(action.primary ? styles.buttonPrimary : styles.button),
+            ...styles.actionButton,
+          },
+          disabled: action.disabled === true,
+          title: tip,
+          'aria-label': tip,
+          onClick: () => chooseAction(action),
+        }, action.label)
+      }
       const actionArea = page === 'actions'
-        ? h('div', { style: styles.actions },
-          h('div', { style: styles.actionsRow },
-            ...model.actions.map((action) => h('button', {
-              key: action.key,
-              type: 'button',
-              style: action.primary ? styles.buttonPrimary : styles.button,
-              disabled: action.disabled === true,
-              onClick: () => chooseAction(action),
-            }, action.label))))
+        ? h('div', { key: 'actions', style: styles.actions },
+          movementActions.length > 0
+            ? h('div', { key: 'movement', className: 'dspec-actions-block' },
+              h('div', { key: 'label', style: styles.actionLabel }, t('actions.movement')),
+              h('div', { key: 'row', className: 'dspec-actions-row', style: styles.actionsRow },
+                ...movementActions.map(actionButton)))
+            : null,
+          extraActions.length > 0
+            ? h('div', { key: 'extra', className: 'dspec-actions-block' },
+              h('div', { key: 'label', style: styles.actionLabel }, t('actions.more')),
+              h('div', { key: 'row', className: 'dspec-actions-row dspec-actions-secondary', style: styles.actionsSecondary },
+                ...extraActions.map(actionButton)))
+            : null)
         : null
       // Список действий: строка сессии, сводка, предупреждения и ряд кнопок.
       // На страницах этих блоков нет вовсе — страница выбирается до их
@@ -1587,13 +2133,16 @@ window.__ModuleLoader__.load({
         ...sections)
       const element = h('div', {
         ref: popoverRef,
+        className: 'dspec-popover',
+        'data-menu-material': 'translucent',
         role: 'dialog',
         'aria-label': 'dspec',
         style: placement === null || placement === undefined
           ? styles.popover
           : { ...styles.popover, ...placement },
       },
-      h('div', { style: styles.popoverHead },
+      h('div', { ref: popoverRef, className: 'dspec-popover-scroll', style: styles.popoverScroll },
+      h('div', { className: 'dspec-popover-head', style: styles.popoverHead },
         // Шестерёнка — первая в шапке попапа: единственный вход в настройки
         // (AC-001). На странице настроек она показывает, что страница открыта.
         h('button', {
@@ -1602,7 +2151,7 @@ window.__ModuleLoader__.load({
           style: styles.gear,
           'aria-label': t('action.settings'),
           'aria-pressed': page === 'settings',
-          title: t('action.settings'),
+          title: t('tip.gear'),
           onClick: () => setPage(page === 'settings' ? 'actions' : 'settings'),
         }, '⚙'),
         // Цветная точка — первая, как в свёрнутой строке чипа; форма — по стадии.
@@ -1615,7 +2164,7 @@ window.__ModuleLoader__.load({
         }),
         h('span', { style: styles.headerText },
           h('span', { style: styles.name }, 'dspec'),
-          h('span', null, model.header.id === '' ? t('collapsed.none') : `· ${model.header.id}`),
+          h('span', { style: styles.headerId }, model.header.id === '' ? t('collapsed.none') : `· ${model.header.id}`),
           model.header.stage !== '' ? h('span', null, `· ${model.header.stage}`) : null),
         // Гейты — жирные подписи с цветом по состоянию, без кружков и галочек.
         h('div', { style: styles.headerGates },
@@ -1625,11 +2174,11 @@ window.__ModuleLoader__.load({
             title: gate.title,
             'aria-label': gate.title,
           }, gate.label))),
-        h('button', { type: 'button', style: styles.close, 'aria-label': t('action.close'), onClick: close }, '×')),
+        h('button', { type: 'button', style: styles.close, 'aria-label': t('action.close'), title: t('tip.close'), onClick: close }, '×')),
       // Список действий — его тело и ряд кнопок; страница — шапка и только
       // своё содержимое: выбранный вариант рисуется целиком, без смеси (FR-002).
       page === 'actions' ? actionsBody : pageHead,
-      page === 'actions' ? actionArea : pageBody)
+      page === 'actions' ? actionArea : pageBody))
       // Композер — containing block для fixed-потомков, поэтому вне document.body
       // fixed-попап позиционируется от композера и может вылезти за окно.
       if (typeof document === 'undefined' || document.body === null || document.body === undefined) return element
@@ -1669,7 +2218,7 @@ window.__ModuleLoader__.load({
         setPlacement(popoverPlacement({
           trigger: { top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left },
           viewport: { width: windowWidth, height: windowHeight },
-          preferredWidth: 320,
+          preferredWidth: POPOVER_WIDTH,
         }))
       }
 
@@ -1770,13 +2319,21 @@ window.__ModuleLoader__.load({
           window.removeEventListener('resize', schedule)
           window.removeEventListener('scroll', schedule, true)
         }
-      }, [open])
+      }, [open, page])
 
       const model = popoverModel(view.payload, t, view.stale, {
         canStartSession: typeof uiWorkspace?.startSession === 'function',
       })
       const level = barLevel(width)
       const line = summaryText(view.payload, t, view.stale, level)
+      // FR-006/AC-016: в компактном чипе только номер, а полная тема и прогресс
+      // остаются в title/aria-label.
+      const hintParts = [
+        line,
+        model.topic,
+        model.progress === null ? '' : `${t('label.progress')} ${model.progress.text}`,
+      ].filter((part) => part !== '')
+      const chipHint = hintParts.length === 0 ? t('collapsed.hint') : `${t('collapsed.hint')}: ${hintParts.join(' · ')}`
 
       // Действие кладёт строку в композер и отправляет её обычным путём:
       // разбор команды остаётся целиком на стороне DSH.
@@ -1837,10 +2394,10 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dspec-chip',
             style: styles.head,
-            'aria-label': t('collapsed.hint'),
+            'aria-label': chipHint,
             'aria-expanded': open,
             'aria-haspopup': 'dialog',
-            title: t('collapsed.hint'),
+            title: chipHint,
             onClick: () => {
               // Первый замер — до открытия: попап сразу рисуется на месте,
               // без кадра в левом верхнем углу.
@@ -1856,7 +2413,7 @@ window.__ModuleLoader__.load({
               'aria-label': model.header.hint,
               title: model.header.hint,
             })),
-          line === '' ? null : h('span', { style: styles.summary }, line))),
+          h('span', { style: styles.summary }, model.header.id === '' ? 'dspec' : model.header.id))),
         open ? h(Popover, { model, view, t, act, run, close, placement, popoverRef, refresh: scheduleReload, toggleDiscuss, discussError, page, setPage }) : null)
     }
 
@@ -1883,12 +2440,40 @@ window.__ModuleLoader__.load({
           }
         }, 'dspec-panel: styles')
         const t = ctx.locale.bind(NS)
+        // FR-005: нативный список подкоманд при голом /dspec, как у ponytail.
+        // Без сервиса подсказок или выполнения команд регистрация пропускается.
+        ctx.inject(['commandUi', 'remote', 'remote.commands'], (services) => {
+          const commandUi = services.commandUi
+          const remote = services.remote
+          const commands = remote?.commands
+          if (commandUi === null || typeof commandUi?.decorate !== 'function' || commands === null || typeof commands?.execute !== 'function') return
+          ctx.effect(() => {
+            const dispose = commandUi.decorate({
+              name: 'dspec',
+              available: () => true,
+              ui: {
+                kind: 'popupSelect',
+                options: async () => subcommandOptions(t),
+                onSelect: async (option, session) => {
+                  if (!SUBCOMMANDS.includes(option?.id)) throw new Error('Unknown dspec subcommand')
+                  const result = await commands.execute(session.sessionId, `/dspec ${option.id}`, [])
+                  if (result && result.ok === false) {
+                    throw new Error(typeof result.error === 'string' && result.error !== '' ? result.error : 'dspec command failed')
+                  }
+                },
+              },
+            })
+            return () => {
+              if (typeof dispose === 'function') dispose()
+            }
+          }, 'dspec-command-hints')
+        })
         // uiWorkspace: кнопка «сессия» открывает новую пустую сессию DSH.
         const workspace = ctx.get('uiWorkspace')
         // Замыкание: t доступен компоненту без лишних props слота.
         const Panel = (props) => h(SpecBar, { ...props, t, uiWorkspace: workspace })
-        ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-          name: 'conversation.composer.dock',
+        ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+          name: 'conversation.input.left',
           id: 'dspec-status',
           order: 6,
         }, Panel))
@@ -1907,14 +2492,23 @@ window.__ModuleLoader__.load({
         popoverModel,
         discussModel,
         settingsModel,
+        settingsGroups,
         popoverPlacement,
+        tipPlacement,
         pickLatest,
         postOpinions,
         discussCliLine,
         discussFailure,
         WIDTH_THRESHOLDS,
+        POPOVER_WIDTH,
+        SETTINGS_POPOVER_WIDTH,
+        TIP_WIDTH,
+        ROW_HEIGHT,
+        SUBCOMMANDS,
+        subcommandOptions,
         styles,
         panelCss,
+        SettingCard,
         dictionaries: { ru, en },
       },
     }

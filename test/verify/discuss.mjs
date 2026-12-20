@@ -211,14 +211,14 @@ export async function run({ test, tmp }) {
     assert.equal('status' in first.payload, false)
     // Переключатель попапа показывает текущее состояние и меняет его кликом.
     const model = panel.popoverModel(first.payload, tRu)
-    assert.equal(model.discuss.label, 'обсуждение')
+    assert.equal(model.discuss.label, 'Обсуждение')
     assert.equal(model.discuss.mode, 'on')
-    assert.equal(model.discuss.text, 'вкл · роли: analyst, qa')
-    assert.equal(model.discuss.hint, 'в CLI — /dspec discuss')
+    assert.equal(model.discuss.text, 'Вкл · Роли: analyst, qa')
+    assert.equal(model.discuss.hint, 'В CLI — /dspec discuss')
     assert.equal(model.discuss.pressed, true)
     assert.equal(model.discuss.next, false, 'включённый режим кликом выключается')
     const offModel = panel.popoverModel({ ...panel.normalizePayload(first.payload), opinions: 'off' }, tRu)
-    assert.equal(offModel.discuss.text, 'выкл')
+    assert.equal(offModel.discuss.text, 'Выкл')
     assert.equal(offModel.discuss.next, true)
 
     // Без активной спеки режим off и ролей нет: переключать нечего.

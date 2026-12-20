@@ -357,7 +357,7 @@ export async function run({ test }) {
       })
       assert.equal(out.kind, 'success', out.text)
       assert.match(out.text, /Запущено \(001-demo\)/)
-      assert.doesNotMatch(out.text, /одобрение сброшено/, 'сохранённое одобрение не теряется')
+      assert.doesNotMatch(out.text, /одобрение сброшено/, 'сохранённое одобрение не теряется'); assert.equal(JSON.parse(delivered).role, 'user', 'запасная доставка задаёт роль сообщения')
       assert.match(delivered, /Этап build/)
       await assertQuote(delivered)
       // FR-002: проблемы проверок видны в цитате строкой errors с причиной.

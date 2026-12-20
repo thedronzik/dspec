@@ -44,7 +44,7 @@ export async function run({ test }) {
     assert.ok(!panel.summaryText(full, tRu).includes('dspec'))
     // Без спеки чип короткий: прочерк, а не длинная подпись; смысл — в попапе.
     assert.equal(panel.summaryText(null, tRu), '—')
-    assert.equal(panel.summaryText(null, tRu, true), 'нет данных')
+    assert.equal(panel.summaryText(null, tRu, true), 'Нет данных')
   })
 
   await test('панель: ringModel — видимость, дуга и подпись', () => {
@@ -67,7 +67,11 @@ export async function run({ test }) {
     const half = panel.ringModel({ done: 5, total: 10, ratio: 0.5 })
     assert.ok(Math.abs(half.dashoffset - half.dasharray / 2) < 0.05)
     assert.ok(half.label.includes('5/10'), `подпись: ${half.label}`)
-    assert.equal(half.label, 'прогресс 5/10')
+    // без t — русская подпись из словаря (FR-016/AC-029).
+    assert.equal(half.label, 'Прогресс 5/10')
+    // FR-016 (AC-029): подпись кольца в чипе — «Прогресс 5/10» с заглавной первой буквы.
+    assert.equal(panel.ringModel({ done: 5, total: 10, ratio: 0.5 }, tRu).label, 'Прогресс 5/10')
+    assert.equal(panel.ringModel({ done: 5, total: 10, ratio: 0.5 }, (k) => panel.dictionaries.en[k]).label, 'Progress 5/10')
 
     // Всё выполнено: дуга замкнута, смещения нет.
     const full = panel.ringModel({ done: 10, total: 10, ratio: 1 })
@@ -99,7 +103,7 @@ export async function run({ test }) {
     assert.equal(panel.summaryText(payload, tRu, false, 'mini'), '')
     // «dspec» остаётся в title/aria-label чипа и в шапке попапа.
     assert.match(clientSource, /aria-label/)
-    assert.match(clientSource, /'aria-label': t\('collapsed\.hint'\)/)
+    assert.match(clientSource, /'aria-label': chipHint/)
     assert.match(clientSource, /h\('span', \{ style: styles\.name \}, 'dspec'\)/)
     assert.ok(tRu('collapsed.hint').includes('dspec'))
 
@@ -148,8 +152,9 @@ export async function run({ test }) {
     assert.equal(panel.styles.popover.minWidth, undefined)
     assert.equal(panel.styles.popover.maxWidth, undefined)
     assert.equal(panel.styles.popover.width, '320px')
-    assert.equal(panel.styles.popover.maxHeight, '60vh')
-    assert.equal(panel.styles.popover.overflowY, 'auto')
+    assert.equal(panel.styles.popover.maxHeight, '64vh')
+    assert.equal(panel.styles.popover.overflow, 'hidden')
+    assert.equal(panel.styles.popoverScroll.overflowY, 'auto')
     // Попап рендерится в document.body через createPortal: композер —
     // containing block для fixed-потомков, внутри него попап обрезается.
     assert.match(clientSource, /require\('react-dom'\)/)
@@ -172,16 +177,31 @@ export async function run({ test }) {
     assert.equal(narrow.left, 28)
     assert.ok(narrow.left + narrow.width <= 360 - 12, 'правый край вышел за окно')
     assert.equal(narrow.bottom, 720 - 600 + 6)
-    // Широкое окно 1400: ровно 320, правый край по правому краю чипа.
+    // Широкое окно 1400: ровно 320, левый край по левому краю кнопки (AC-035).
     const wide = panel.popoverPlacement({
       trigger: { top: 800, right: 1200, bottom: 828, left: 900 },
       viewport: { width: 1400, height: 900 },
       preferredWidth: 320,
     })
     assert.equal(wide.width, 320)
-    assert.equal(wide.left, 1200 - 320)
+    assert.equal(wide.left, 900)
     assert.ok(wide.left + wide.width <= 1400 - 12, 'правый край вышел за окно')
     assert.equal(wide.maxHeight, 540)
+    // Кнопка у правой границы: левый край зажат в окно минус ширина минус 12.
+    const rightEdge = panel.popoverPlacement({
+      trigger: { top: 800, right: 1390, bottom: 828, left: 1300 },
+      viewport: { width: 1400, height: 900 },
+      preferredWidth: 320,
+    })
+    assert.equal(rightEdge.width, 320)
+    assert.equal(rightEdge.left, 1400 - 320 - 12)
+    // Без left — прежний фолбэк: правый край кнопки минус ширина.
+    const noLeft = panel.popoverPlacement({
+      trigger: { top: 800, right: 1200 },
+      viewport: { width: 1400, height: 900 },
+      preferredWidth: 320,
+    })
+    assert.equal(noLeft.left, 1200 - 320)
     // Защита от неконечных чисел: позиция остаётся числовой и в окне.
     const broken = panel.popoverPlacement({ trigger: {}, viewport: {}, preferredWidth: Number.NaN })
     for (const key of ['left', 'bottom', 'width', 'maxHeight']) {
@@ -193,7 +213,7 @@ export async function run({ test }) {
 
   await test('панель: компактная типографика и табличные строки', () => {
     assert.match(panel.styles.bar.font, /12px/)
-    assert.match(panel.styles.popover.font, /11px/)
+    assert.match(panel.styles.popover.font, /12px/)
     assert.equal(panel.styles.key.fontSize, '11px')
     assert.equal(panel.styles.value.fontSize, '11px')
     assert.equal(panel.styles.value.textAlign, 'right')
@@ -203,12 +223,12 @@ export async function run({ test }) {
     assert.match(panel.styles.divider.borderTop, /^0\.5px solid/)
     assert.equal(panel.styles.divider.marginTop, '4px')
     assert.equal(panel.styles.divider.paddingTop, '4px')
-    assert.equal(panel.styles.popover.padding, '6px 8px')
+    assert.equal(panel.styles.popover.padding, '6px')
     assert.equal(panel.styles.group.marginTop, '4px')
     assert.equal(panel.styles.groupTitle.fontSize, '11px')
     assert.equal(panel.styles.groupTitle.fontWeight, 500)
     assert.equal(panel.styles.barOuter.height, '4px')
-    assert.equal(panel.styles.row.minHeight, '20px')
+    assert.equal(panel.styles.row.minHeight, panel.ROW_HEIGHT)
     assert.match(clientSource, /title: title \?\? undefined/)
     // Полный текст обрезаемых значений доступен подсказкой.
     // Строки проверок в фактах больше нет: она ушла в предупреждения.
@@ -216,7 +236,7 @@ export async function run({ test }) {
     assert.match(clientSource, /title: fullText/)
   })
 
-  await test('панель: чип скруглён и без жёсткой рамки, wrapper прижат вправо', () => {
+  await test('панель: чип скруглён и без жёсткой рамки, в строке модели компактен', () => {
     assert.equal(panel.styles.bar.borderTop, undefined)
     assert.equal(panel.styles.bar.border, 'none')
     assert.equal(panel.styles.bar.background, 'transparent')
@@ -226,12 +246,12 @@ export async function run({ test }) {
     assert.equal(panel.styles.bar.alignItems, 'center')
     assert.equal(panel.styles.bar.gap, '4px')
     assert.equal(panel.styles.bar.padding, '3px 8px')
-    assert.equal(panel.styles.bar.marginLeft, 'auto')
+    assert.equal(panel.styles.bar.marginLeft, undefined)
     assert.match(panel.styles.bar.font, /^12px\/18px/)
     // Объект из vm-песочницы: сверяем поля, а не прототип.
     assert.equal(panel.styles.wrapper.position, 'relative')
-    assert.equal(panel.styles.wrapper.display, 'flex')
-    assert.equal(panel.styles.wrapper.justifyContent, 'flex-end')
+    assert.equal(panel.styles.wrapper.display, 'inline-flex')
+    assert.equal(panel.styles.wrapper.alignItems, 'center')
     // Кнопка-чип растягивалась на всю строку и не наследовала скругление.
     assert.equal(panel.styles.head.width, undefined)
     assert.equal(panel.styles.head.padding, 0)
@@ -259,7 +279,7 @@ export async function run({ test }) {
   await test('панель: попап — тень и скругление выпадающей панели', () => {
     assert.equal(panel.styles.popover.boxShadow, 'var(--dsw-elevation-prominent)')
     assert.equal(panel.styles.popover.borderRadius, 'var(--dsw-radius-xl)')
-    assert.equal(panel.styles.popover.border, '0.5px solid var(--dsw-alias-border-l3)')
+    assert.equal(panel.styles.popover.border, '1px solid var(--dsw-alias-border-l2)')
   })
 
   await test('панель: тег стилей один, кнопка помечена классом чипа', () => {

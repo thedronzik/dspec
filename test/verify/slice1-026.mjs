@@ -6,12 +6,12 @@
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */
 import assert from 'node:assert/strict'
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { approvalIsStale, artifactsHash, invalidateStaleApproval } from '../../lib/approval.js'
 import { acceptanceProblems, acceptedSpecOf, releaseAcceptance } from '../../lib/release.js'
-import { deriveStage, readSpecState, specFiles, stageFromFiles, writeSpecState } from '../../lib/state.js'
+import { deriveStage, readSpecState, specFiles, stageFromFiles, writeSpecState, writeState } from '../../lib/state.js'
 import { commandHost, panelHost, workspaceWithSpec } from './accept-stale.mjs'
 import { GOOD_SPEC } from './checks.mjs'
 
@@ -115,6 +115,15 @@ export async function run({ test, tmp }) {
       await writeSpecState(specDir, {
         stage: 'done', approvedAt: '2026-12-05T09:00:00.000Z', acceptedAt: '2026-12-05T10:00:00.000Z', approvalHash: await artifactsHash(specDir),
       })
+      // Без своей сессии хост читает общий .dspec/state.json — он указывает на
+      // активную спеку (иначе замечание уходит в чужой state). Отчёт сдвинуты
+      // в прошлое: отметка замечания reportStaleAt имеет шаг 1 мс, и на грубой
+      // метке времени (FAT) отчёт и отметка попадают в одну мс — стадия после
+      // правки зависит от порядка записи. Прошлый отчёт всегда устаревший.
+      await writeState(dir, '.dspec/state.json', { spec: '001-demo', stage: 'review' })
+      const report = path.join(specDir, 'verification-report.md')
+      const past = new Date(Date.now() - 60_000)
+      await utimes(report, past, past)
       const out = await commandHost().run(dir, 'поправить AC-001')
       assert.equal(out.kind, 'success', out.text)
       assert.equal(await readFile(specFile, 'utf8'), legacyText, 'замечание переписало markdown статусом')
