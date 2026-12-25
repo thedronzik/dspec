@@ -323,33 +323,36 @@ export async function run({ test }) {
         '2. при клике или 3-5 сек он раскрывается в фирменный виджет',
       ].join('\n')
       const host = planHost()
-      const out = await host.run(dir, `new https://bik.planfix.ru/task/191213\n${request}`)
+      const out = await host.run(dir, `new https://crm.com/task/191213\n${request}`)
       assert.equal(out.kind, 'success', out.text)
 
-      const specDir = path.join(dir, 'context', 'spec', '001-planfix-191213')
+      const specDir = path.join(dir, 'context', 'spec', '191213-task')
       const specText = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
       // Тема одна и короткая: текста запроса в шапке нет вовсе.
-      assert.match(specText, /^# Functional Specification: Задача Planfix 191213$/m)
+      assert.match(specText, /^# Functional Specification: Задача crm\.com 191213$/m)
       assert.doesNotMatch(specText, /Расшифровка|виджет - это/)
-      assert.equal((specText.match(/Задача Planfix 191213/g) ?? []).length, 1)
-      assert.match(specText, /- \*\*Source:\*\* https:\/\/bik\.planfix\.ru\/task\/191213/)
+      assert.equal((specText.match(/Задача crm\.com 191213/g) ?? []).length, 1)
+      assert.match(specText, /- \*\*Source:\*\* https:\/\/crm\.com\/task\/191213/)
       assert.doesNotMatch(specText, /\*\*Topic:\*\*/)
 
       // Полный запрос — в отдельном источнике, модель получает путь, а не копию.
       const requestText = await readFile(path.join(specDir, 'request.md'), 'utf8')
       assert.match(requestText, /Расшифровка текста постановки/)
-      assert.match(requestText, /https:\/\/bik\.planfix\.ru\/task\/191213/)
+      assert.match(requestText, /https:\/\/crm\.com\/task\/191213/)
       // Переводы строк сохранились: parseArgs не склеил ТЗ в одну строку.
       assert.match(requestText, /от меня:\n1\. виджет[^\n]*\n2\. при клике/)
       const prompt = promptText(host.delivered[0])
       assert.match(prompt, /request\.md/)
       assert.match(prompt, /## Текст пользователя к задаче/)
-      assert.match(prompt, /Аргументы: Задача Planfix 191213/)
+      assert.match(prompt, /Аргументы: Задача crm\.com 191213/)
       assert.doesNotMatch(prompt, /Расшифровка текста постановки/)
 
       // source в состоянии спеки — только ссылка, а не весь запрос.
       const state = JSON.parse(await readFile(path.join(specDir, 'state.json'), 'utf8'))
-      assert.equal(state.source, 'https://bik.planfix.ru/task/191213')
+      assert.equal(state.source, 'https://crm.com/task/191213')
+      assert.equal(state.id, '001')
+      assert.equal(state.slug, 'task')
+      assert.equal(state.task.id, '191213')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -361,14 +364,16 @@ export async function run({ test }) {
       const host = planHost()
       const first = 'Расшифровка комментария к задаче:\n1. первый пункт уточняет задачу'
       const second = 'Расшифровка следующего комментария:\n1. этот пункт перекрывает первый; вместо него — второй'
-      await host.run(dir, `new https://bik.planfix.ru/task/191213\n${first}`)
-      const out = await host.run(dir, `new https://bik.planfix.ru/task/191213\n${second}`)
+      await host.run(dir, `new https://crm.com/task/191213\n${first}`)
+      const out = await host.run(dir, `new https://crm.com/task/191213\n${second}`)
       assert.equal(out.kind, 'success', out.text)
       assert.match(out.text, /Текст добавлен в request\.md/)
       // new = new + plan: существующая спека тоже получила план, а не только указатель.
       assert.equal(host.delivered.length, 2)
       assert.match(promptText(host.delivered[1]), /# Этап plan/)
-      const requestText = await readFile(path.join(dir, 'context', 'spec', '001-planfix-191213', 'request.md'), 'utf8')
+      const dirs = await readdir(path.join(dir, 'context', 'spec'))
+      assert.equal(dirs.length, 1, 'повторный new создал дубль спеки')
+      const requestText = await readFile(path.join(dir, 'context', 'spec', dirs[0], 'request.md'), 'utf8')
       assert.match(requestText, /первый пункт уточняет задачу/)
       assert.match(requestText, /## Дополнение от/)
       assert.match(requestText, /этот пункт перекрывает первый/)

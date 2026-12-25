@@ -181,14 +181,14 @@ export async function run({ test }) {
       assert.equal('scenario' in snapshot, false, `scenario на стадии ${stage}`)
       assert.equal('status' in snapshot, false, `status на стадии ${stage}`)
       assert.equal(snapshot.status, undefined)
-      for (const key of ['ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates', 'project', 'sessionName', 'lastCommand', 'report', 'reportStatuses', 'warnings']) {
+      for (const key of ['ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates', 'project', 'sessionName', 'source', 'lastCommand', 'report', 'reportStatuses', 'warnings']) {
         assert.ok(key in snapshot, `statusPayload: нет ключа ${key}`)
       }
     }
     // Набор ключей ровно такой: лишний словарь статусов в контракт не вернулся.
     assert.deepEqual(Object.keys(statusPayload({})), [
       'ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates',
-      'project', 'sessionName', 'lastCommand', 'report', 'reportStatuses', 'warnings',
+      'project', 'sessionName', 'source', 'lastCommand', 'report', 'reportStatuses', 'warnings',
     ])
     // Старые значения приводятся к пяти стадиям, неизвестное — draft.
     assert.equal(statusPayload({ stage: 'approved' }).stage, 'working')

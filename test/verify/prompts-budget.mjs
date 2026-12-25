@@ -76,7 +76,7 @@ export async function run({ test }) {
     const message = await buildStageMessage({
       ...FIXTURE,
       stage: 'plan',
-      topic: 'Задача Planfix 191213',
+      topic: 'Задача crm.com 191213',
       requestFile: 'context/spec/001-demo/request.md',
     })
     const now = bytes(message)

@@ -223,6 +223,10 @@ export async function run({ test }) {
     assert.equal(checks.ok, false)
     assert.ok(checks.problems.some((problem) => /T-001/.test(problem) && /Agent/.test(problem)), checks.problems.join('; '))
     assert.ok(checks.problems.some((problem) => /без тест-задачи/.test(problem)), checks.problems.join('; '))
+    const onlySpec = '### FR-001 — Схема\nAC-001 — When да, then нет.'
+    const slice = (task) => `- [ ] **Slice 1: схема [FR-001]**\n  - [ ] T-001 — ${task}`
+    for (const task of ['Проверить на тестовом контуре [Agent: coder]', 'миграция [Agent: reviewer]'])
+      assert.deepEqual(checkTasks(slice(task), onlySpec), { ok: true, problems: [] }, task)
   })
 
   await test('checkTasks: слайс без задач', () => {

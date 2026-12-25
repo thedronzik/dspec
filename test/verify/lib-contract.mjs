@@ -120,9 +120,10 @@ export async function run({ test }) {
     // --dsw-menu-surface-fill + --dsw-menu-backdrop-filter, AC-035/AC-036), и в Slice 11
     // (FR-020: все страницы 320px, настройки на всю ширину попапа, AC-033/AC-034),
     // и в Slice 12 (FR-022: строка настройки grid `minmax(0,1fr) auto`, «ⓘ» сразу после
-    // названия, значение справа, подвал на всю ширину, AC-037).
+    // названия, значение справа, подвал на всю ширину, AC-037), и в задаче
+    // из ЦРМ (ссылка на задачу в попапе, `source` в снимке).
     const digest = createHash('sha256').update(client).digest('hex')
-    assert.equal(digest, 'c44ce0895630b81662d3f1fbd8e67e1e80e8e5b1309ec3ce2d96539feb020be0', 'client.js изменён вне приёмки спеки')
+    assert.equal(digest, 'babb75d1d40c21a9803d62437b10887b336f7aadf7cb0e80171c1e255dadb639', 'client.js изменён вне приёмки спеки')
     assert.ok(client.startsWith('/**'), 'client.js начинается с шапки комментария')
     assert.match(client, /__ModuleLoader__\.load\(\{/)
     assert.match(client, /convenience|dspec/, 'client.js содержит код панели dspec')

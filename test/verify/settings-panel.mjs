@@ -100,7 +100,7 @@ export async function run({ test }) {
       assert.equal(byKey.evidence.control, 'toggle')
 
       // Существующие ключи ответа панели не изменились: settings добавлен.
-      for (const key of ['ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates', 'project', 'sessionName', 'lastCommand', 'report', 'warnings', 'specs']) {
+      for (const key of ['ok', 'spec', 'topic', 'stage', 'next', 'checks', 'progress', 'gates', 'project', 'sessionName', 'source', 'lastCommand', 'report', 'warnings', 'specs']) {
         assert.ok(key in payload, `снимок потерял ключ ${key}`)
       }
 

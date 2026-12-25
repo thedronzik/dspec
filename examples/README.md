@@ -5,7 +5,7 @@
 | Кейс | Что показывает | Команд |
 |---|---|---|
 | [01-new-spec](cases/01-new-spec/prompts.md) | полный цикл по текстовому ТЗ: создание, правка, работы, приёмка | `new`, текст, `build`, `accept` |
-| [02-planfix-task](cases/02-planfix-task/prompts.md) | спека из задачи Planfix: ссылка, слаг каталога, `source` в состоянии, поведение без MCP | `new <ссылка>`, текст, `build`, `accept` |
+| [02-crm-task](cases/02-crm-task/prompts.md) | спека из задачи ЦРМ: ссылка, слаг каталога, `source` в состоянии, поведение без MCP | `new <ссылка>`, текст, `build`, `accept` |
 | [03-checks-refusal](cases/03-checks-refusal/prompts.md) | отказы механических проверок на `build` и на `accept` | `build`, `accept`, текст |
 | [04-rework-after-build](cases/04-rework-after-build/prompts.md) | что делать, если после `build` пошло не так: продолжение, правка, переоткрытие | `build`, текст |
 | [05-quick](cases/05-quick/prompts.md) | мелкая правка без техспеки и слайсов: `quick` → `build` → `accept` | `quick`, `build`, `accept` |

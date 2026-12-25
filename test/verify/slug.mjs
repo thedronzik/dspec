@@ -1,19 +1,19 @@
 /**
  * Слаг, номера спек, разбор аргументов и ссылки на задачи.
- * транслит, слаги, нумерация, аргументы команд и ссылки Planfix.
+ * транслит, слаги, нумерация, аргументы команд и ссылки на задачи ЦРМ.
  */
 
 import assert from 'node:assert/strict'
 
 import { nextIndex, slugify, transliterate } from '../../lib/slug.js'
-import { parseTaskLink, taskLinkSlug } from '../../lib/links.js'
+import { parseSourceLink } from '../../lib/links.js'
 import { parseSpecInput } from '../../lib/topic.js'
 import { matchSpec } from '../../lib/state.js'
 import { parseArgs } from '../../lib/index.js'
 import { buildStep, nextStep } from '../../lib/router.js'
 
 /**
- * Набор тестов: транслит, слаги, нумерация, аргументы команд и ссылки Planfix.
+ * Набор тестов: транслит, слаги, нумерация, аргументы команд и ссылки на задачи ЦРМ.
  * @param {{ test: (label: string, fn: () => unknown) => Promise<void>, tmp: string }} ctx
  */
 export async function run({ test }) {
@@ -49,9 +49,9 @@ export async function run({ test }) {
     assert.deepEqual(parseArgs('opinion'), { command: 'opinion', rest: '' })
     assert.deepEqual(parseArgs('switch 003'), { command: 'switch', rest: '003' })
     // Хвост `new` не склеивается: многострочное ТЗ сохраняет структуру.
-    const multiline = parseArgs('new https://bik.planfix.ru/task/1\nПервая строка\nВторая строка')
+    const multiline = parseArgs('new https://crm.com/task/1\nПервая строка\nВторая строка')
     assert.equal(multiline.command, 'new')
-    assert.equal(multiline.rest, 'https://bik.planfix.ru/task/1\nПервая строка\nВторая строка')
+    assert.equal(multiline.rest, 'https://crm.com/task/1\nПервая строка\nВторая строка')
   })
 
 
@@ -97,31 +97,45 @@ export async function run({ test }) {
     assert.equal(buildStep('working', true).action, 'implement')
   })
 
-  await test('ссылка на задачу Planfix разбирается', () => {
-    const url = parseTaskLink('https://acme.planfix.ru/task/1234')
+  await test('ссылка на задачу ЦРМ разбирается: провайдер по домену, ID из URL', () => {
+    const url = parseSourceLink('https://crm.com/task/1234')
     assert.deepEqual(url, {
-      provider: 'planfix',
+      provider: 'crm.com',
       id: '1234',
-      url: 'https://acme.planfix.ru/task/1234',
-      matched: 'https://acme.planfix.ru/task/1234',
+      url: 'https://crm.com/task/1234',
+      matched: 'https://crm.com/task/1234',
     })
-    assert.equal(taskLinkSlug(url), 'planfix-1234')
     // Многострочный ввод: url — только ссылка, а не весь текст. Иначе она
     // попадала в source состояния и в шапку спеки.
-    const withText = parseTaskLink('https://acme.planfix.ru/task/191213\nРасшифровка ТЗ')
-    assert.equal(withText?.url, 'https://acme.planfix.ru/task/191213')
-    assert.equal(withText?.matched, 'https://acme.planfix.ru/task/191213')
+    const withText = parseSourceLink('https://crm.com/task/191213\nРасшифровка ТЗ')
+    assert.equal(withText?.url, 'https://crm.com/task/191213')
+    assert.equal(withText?.matched, 'https://crm.com/task/191213')
 
-    assert.equal(parseTaskLink('acme.planfix.ru/task/77')?.id, '77')
-    assert.equal(parseTaskLink('https://acme.planfix.ru/task/list?taskId=512')?.id, '512')
-    assert.equal(parseTaskLink('planfix:42')?.id, '42')
-    assert.equal(parseTaskLink('pf-9')?.id, '9')
-    assert.equal(parseTaskLink('planfix:42')?.url, '')
+    // Типовые форматы разных ЦРМ: путь, ключ/номер, query-параметр.
+    assert.equal(parseSourceLink('https://jira.acme.com/browse/ABC-123')?.provider, 'jira.acme.com')
+    assert.equal(parseSourceLink('https://jira.acme.com/browse/ABC-123')?.id, 'ABC-123')
+    assert.equal(parseSourceLink('https://linear.app/acme/issue/ENG-42/fix-login')?.id, 'ENG-42')
+    const bitrix = parseSourceLink('https://bitrix.example.com/company/personal/user/1/tasks/task/view/777/')
+    assert.equal(bitrix?.provider, 'bitrix.example.com')
+    assert.equal(bitrix?.id, '777')
+    assert.equal(parseSourceLink('https://crm.com/tickets/987')?.id, '987')
+    assert.equal(parseSourceLink('https://crm.com/task/list?taskId=512')?.id, '512')
+    assert.equal(parseSourceLink('https://crm.com/task/list?cardId=77')?.id, '77')
+    assert.equal(parseSourceLink('https://tracker.example.com/records/77')?.id, '77')
+    assert.equal(parseSourceLink('https://crm.com/1234')?.id, '1234')
 
-    assert.equal(parseTaskLink('прочитай TZ.md'), null)
-    assert.equal(parseTaskLink(''), null)
-    assert.equal(parseTaskLink('https://github.com/o/r/issues/5'), null)
-    assert.equal(taskLinkSlug(null), '')
+    // Любая http(s)-ссылка принимается, даже если ID не распознан.
+    const unknown = parseSourceLink('https://tracker.example.com/c/AbCdEf12')
+    assert.equal(unknown?.provider, 'tracker.example.com')
+    assert.equal(unknown?.id, '')
+    assert.equal(unknown?.url, 'https://tracker.example.com/c/AbCdEf12')
+
+    // Короткие слаги без URL не принимаются: формат ссылки у ЦРМ разный.
+    assert.equal(parseSourceLink('crm:42'), null)
+    assert.equal(parseSourceLink('task-9'), null)
+    assert.equal(parseSourceLink('прочитай TZ.md'), null)
+    assert.equal(parseSourceLink(''), null)
+    assert.equal(parseSourceLink('https://github.com/o/r/issues/5')?.id, '5')
   })
 
   await test('parseSpecInput: длинный запрос не становится темой спеки', () => {
@@ -130,17 +144,17 @@ export async function run({ test }) {
       '1. виджет - это желтый значок-подарка в правом нижнем углу',
       '2. при клике или 3-5 сек он раскрывается в фирменный виджет',
     ].join('\n')
-    const parsed = parseSpecInput(`https://bik.planfix.ru/task/191213\n${request}`)
+    const parsed = parseSpecInput(`https://crm.com/task/191213\n${request}`)
     // Первая строка после ссылки — преамбула, следующая длиннее названия:
     // тема — задача, а не кусок ТЗ; полный текст остаётся в request.
-    assert.equal(parsed.title, 'Задача Planfix 191213')
-    assert.equal(parsed.source, 'https://bik.planfix.ru/task/191213')
+    assert.equal(parsed.title, 'Задача crm.com 191213')
+    assert.equal(parsed.source, 'https://crm.com/task/191213')
     assert.equal(parsed.request, request)
     assert.ok(!parsed.title.includes('виджет'))
   })
 
   await test('parseSpecInput: короткая тема остаётся темой, ссылка — метаданные', () => {
-    const parsed = parseSpecInput('https://bik.planfix.ru/task/191213 Экспорт отчёта в XLSX')
+    const parsed = parseSpecInput('https://crm.com/task/191213 Экспорт отчёта в XLSX')
     assert.equal(parsed.title, 'Экспорт отчёта в XLSX')
     assert.equal(parsed.request, '')
     assert.equal(parsed.link?.id, '191213')
@@ -149,6 +163,12 @@ export async function run({ test }) {
     assert.equal(plain.title, 'Экспорт отчёта в XLSX')
     assert.equal(plain.request, '')
     assert.equal(plain.link, null)
+
+    // Ссылка без распознанного ID тоже становится источником задачи.
+    const unknown = parseSpecInput('https://tracker.example.com/c/AbCdEf12')
+    assert.equal(unknown.title, 'Задача tracker.example.com')
+    assert.equal(unknown.source, 'https://tracker.example.com/c/AbCdEf12')
+    assert.equal(unknown.link?.id, '')
   })
 
   await test('parseSpecInput: длинная тема обрезается, полный текст — в request', () => {

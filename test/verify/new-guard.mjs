@@ -32,19 +32,23 @@ function host() {
   return { run: (dir, rawInput) => handler({ rawInput, agent: agent(dir) }), delivered }
 }
 
-/** Существующая спека task-191213 с указанной стадией и текстом. */
+/** Существующая спека задачи ЦРМ с указанной стадией и текстом. */
 async function existingSpec(prefix, { stage = 'draft', status = 'Draft', request = '' } = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), prefix))
-  const specDir = path.join(dir, 'context', 'spec', '001-planfix-191213')
+  const specDir = path.join(dir, 'context', 'spec', '001-crm-191213')
   await mkdir(specDir, { recursive: true })
   await mkdir(path.join(dir, '.dspec', 'sessions'), { recursive: true })
   const spec = GOOD_SPEC.replace('- **Status:** Draft', `- **Status:** ${status}`)
   await writeFile(path.join(specDir, 'functional-spec.md'), spec)
   await writeFile(path.join(specDir, 'tasks.md'), '- [x] **Slice 1: работа и тест [FR-001,FR-002,FR-003]**\n  - [x] T-001 — тест [Agent: reviewer]\n')
   await writeFile(path.join(specDir, 'technical-considerations.md'), '# tech\n')
-  await writeFile(path.join(specDir, 'state.json'), JSON.stringify({ stage }))
+  await writeFile(path.join(specDir, 'state.json'), JSON.stringify({
+    stage,
+    source: 'https://crm.com/task/191213',
+    task: { provider: 'crm.com', id: '191213', url: 'https://crm.com/task/191213' },
+  }))
   if (request !== '') await writeFile(path.join(specDir, 'request.md'), `# Текст\n\n${request}\n`)
-  await writeFile(path.join(dir, '.dspec', 'sessions', 'sess.json'), JSON.stringify({ spec: '001-planfix-191213' }))
+  await writeFile(path.join(dir, '.dspec', 'sessions', 'sess.json'), JSON.stringify({ spec: '001-crm-191213' }))
   return { dir, specDir }
 }
 
@@ -68,7 +72,7 @@ export async function run({ test }) {
       try {
         const before = await readFile(path.join(specDir, 'functional-spec.md'), 'utf8')
         const hostStub = host()
-        const out = await hostStub.run(dir, 'new https://bik.planfix.ru/task/191213\nНовый комментарий: вместо старого — новый объём')
+        const out = await hostStub.run(dir, 'new https://crm.com/task/191213\nНовый комментарий: вместо старого — новый объём')
         assert.equal(out.kind, 'success', out.text)
         assert.match(out.text, /Планирование не запускал/)
         assert.equal(hostStub.delivered.length, 0, `${stage}: отправлен plan`)
@@ -84,7 +88,7 @@ export async function run({ test }) {
     const { dir, specDir } = await existingSpec('dspec-new-draft-')
     try {
       const hostStub = host()
-      const out = await hostStub.run(dir, 'new https://bik.planfix.ru/task/191213\nУточнение: поле обязательно')
+      const out = await hostStub.run(dir, 'new https://crm.com/task/191213\nУточнение: поле обязательно')
       assert.equal(out.kind, 'success', out.text)
       assert.equal(hostStub.delivered.length, 1, 'plan не отправлен')
       assert.match(promptText(hostStub.delivered[0]), /# Этап plan/)
@@ -99,8 +103,8 @@ export async function run({ test }) {
     try {
       const comment = 'Повтор: это не нужно, вместо этого — другое'
       const hostStub = host()
-      await hostStub.run(dir, `new https://bik.planfix.ru/task/191213\n${comment}`)
-      const out = await hostStub.run(dir, `new https://bik.planfix.ru/task/191213\n${comment}`)
+      await hostStub.run(dir, `new https://crm.com/task/191213\n${comment}`)
+      const out = await hostStub.run(dir, `new https://crm.com/task/191213\n${comment}`)
       assert.equal(out.kind, 'success', out.text)
       assert.match(out.text, /Текст уже был/)
       // Нового входа нет — второй plan не отправляем.

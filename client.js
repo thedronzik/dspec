@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
       'label.checks': 'Проверки',
       'label.project': 'PROJECT.md',
       'label.session': 'Сессия',
+      'label.task': 'Задача',
       'label.empty': 'Нет',
       'gate.approved': 'Одобрен',
       'gate.notApproved': 'Не одобрен',
@@ -188,6 +189,7 @@ window.__ModuleLoader__.load({
       'label.checks': 'Checks',
       'label.project': 'PROJECT.md',
       'label.session': 'Session',
+      'label.task': 'Task',
       'label.empty': 'None',
       'gate.approved': 'Approved',
       'gate.notApproved': 'Not approved',
@@ -399,6 +401,12 @@ window.__ModuleLoader__.load({
       return String(value)
     }
 
+    /** Безопасная http(s)-ссылка для попапа. */
+    function safeHttpUrl(value) {
+      const text = textOf(value).trim()
+      return /^https?:\/\/[^\s]+$/i.test(text) ? text : ''
+    }
+
     /** Страницы попапа (спека 025, FR-001): список действий и три страницы. */
     const PAGES = ['actions', 'picker', 'input', 'settings']
 
@@ -473,6 +481,7 @@ window.__ModuleLoader__.load({
         },
         project: typeof source.project === 'string' ? source.project : '',
         sessionName: typeof source.sessionName === 'string' ? source.sessionName : '',
+        source: safeHttpUrl(source.source),
         lastCommand: typeof source.lastCommand === 'string' ? source.lastCommand : '',
         report: typeof source.report === 'string' ? source.report : '',
         reportStatuses: {
@@ -849,6 +858,7 @@ window.__ModuleLoader__.load({
         hasSpec,
         warnings: { items: warnings, more: Math.max(0, data.warnings.length - shownWarnings) },
         topic: data.topic,
+        source: hasSpec ? data.source : '',
         checks: data.checks,
         progress: data.progress.tasksTotal > 0
           ? {
@@ -1932,6 +1942,20 @@ window.__ModuleLoader__.load({
             title: model.topic,
           }),
         ]
+        if (model.source !== '') {
+          facts.push(h(Row, {
+            key: 'task',
+            name: t('label.task'),
+            value: h('a', {
+              href: model.source,
+              target: '_blank',
+              rel: 'noopener noreferrer',
+              title: model.source,
+              style: { color: 'inherit', textDecoration: 'underline', display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' },
+            }, model.source),
+            title: model.source,
+          }))
+        }
         if (model.progress !== null) {
           const current = model.progress.current === '' ? '' : ` · ${model.progress.current}`
           const fullText = `${model.progress.text}${current}`
@@ -2499,6 +2523,7 @@ window.__ModuleLoader__.load({
         postOpinions,
         discussCliLine,
         discussFailure,
+        safeHttpUrl,
         WIDTH_THRESHOLDS,
         POPOVER_WIDTH,
         SETTINGS_POPOVER_WIDTH,

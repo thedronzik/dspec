@@ -62,7 +62,7 @@
 |---|---|---|---|---|---|
 | `/dawos` | состояние: спеки, прогресс, роли, следующий шаг | `context/spec/*`, `.dawos/state.json`, `.claude/agents` | ничего | да (announce) | безопасно |
 | `/dawos-new <slug>` | создать каталог с автономером | существующие спеки | `context/spec/NNN-slug/`, state | да (announce) | нет (создаёт) |
-| `/dawos-new <номер> <slug>` | каталог с явным номером (Планфикс и т.п.) | — | то же | да | нет |
+| `/dawos-new <номер> <slug>` | каталог с явным номером (ЦРМ и т.п.) | — | то же | да | нет |
 | `/dawos-switch <002|slug>` | выбрать активную спеку | спеки | state | да (передаёт контекст) | да |
 | `/dawos-status` | незакрытые пункты `tasks.md` | `tasks.md` | ничего | да (announce) | безопасно |
 | `/dawos-product` | продуктовое определение | `context/` | `context/product/product-definition.md` | да | перезапись |

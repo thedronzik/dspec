@@ -44,6 +44,7 @@ import { run as runAcceptStaleReview } from './verify/accept-stale-review.mjs'
 import { run as runPlanGate } from './verify/plan-gate.mjs'
 import { run as runPlanCommand } from './verify/plan-command.mjs'
 import { run as runPlanMessage } from './verify/plan-message.mjs'
+import { run as runPlanAutocheck } from './verify/plan-autocheck.mjs'
 import { run as runNewGuard } from './verify/new-guard.mjs'
 import { run as runRequest } from './verify/request.mjs'
 import { run as runResponse } from './verify/response.mjs'
@@ -63,6 +64,8 @@ import { run as runSlice3026 } from './verify/slice3-026.mjs'
 import { run as runSlice4026 } from './verify/slice4-026.mjs'
 import { run as runSlice5026 } from './verify/slice5-026.mjs'
 import { run as runSessionBinding } from './verify/session-binding.mjs'
+import { run as runTaskIdentity } from './verify/task-identity.mjs'
+import { run as runTaskData } from './verify/task-data.mjs'
 
 let passed = 0
 const failures = []
@@ -112,6 +115,7 @@ await runAcceptStaleReview({ test, tmp })
 await runPlanGate({ test, tmp })
 await runPlanCommand({ test, tmp })
 await runPlanMessage({ test, tmp })
+await runPlanAutocheck({ test, tmp })
 await runNewGuard({ test, tmp })
 await runRequest({ test, tmp })
 await runResponse({ test })
@@ -131,6 +135,8 @@ await runSlice3026({ test })
 await runSlice4026({ test })
 await runSlice5026({ test })
 await runSessionBinding({ test })
+await runTaskIdentity({ test })
+await runTaskData({ test })
 
 await rm(tmp, { recursive: true, force: true })
 

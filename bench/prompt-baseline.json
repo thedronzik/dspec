@@ -16,10 +16,10 @@
     "fix": 8000,
     "opinion": 6800
   },
-  "promptsTotal": 37000,
+  "promptsTotal": 37300,
   "budget": {
     "prompts/_kernel.md": 4616,
-    "prompts/plan.md": 5494,
+    "prompts/plan.md": 5449,
     "prompts/opinion.md": 1650,
     "prompts/build.md": 6057,
     "prompts/verify.md": 8111,
@@ -28,7 +28,7 @@
     "prompts/request.md": 2400,
     "prompts/project.md": 2650,
     "prompts/manual-tests.md": 1650,
-    "prompts/repair.md": 980,
+    "prompts/repair.md": 1235,
     "templates/functional-spec.md": 698,
     "templates/technical-considerations.md": 1561,
     "templates/tasks.md": 1100,

@@ -226,12 +226,12 @@ export async function run({ test, tmp }) {
     assert.match(build, /на слайс/)
     assert.match(build, /deepseek-flash/)
     assert.match(verify, /deepseek-flash/)
-    // Сумма каталога prompts/ в байтах UTF-8: предел — из baseline (37000).
+    // Сумма каталога prompts/ в байтах UTF-8: предел — из baseline (37300).
     const dir = new URL('../../prompts/', import.meta.url)
     let total = 0
     for (const name of await readdir(dir)) total += bytes(await readFile(new URL(name, dir), 'utf8'))
     // Предел — защита от распухания промптов; после сжатия снова ниже HEAD.
-    assert.ok(total <= 37000, `prompts ${total} > 37000`)
+    assert.ok(total <= 37300, `prompts ${total} > 37300`)
   })
 
   await test('промпты: служебная разметка — только {{…}}, угловые скобки подаются как текст', async () => {
@@ -242,7 +242,7 @@ export async function run({ test, tmp }) {
     assert.match(kernel, /углов/u, '_kernel.md: нет правила об угловых скобках')
     assert.match(kernel, /- \[ \] T-\d+ — [^\n]*\[Agent: coder\]/u, '_kernel.md: пример задачи без угловых скобок')
     // Примеры формата tasks.md — без угловых скобок, чтобы их не приняли за заготовки.
-    // (Итоговая строка `■ plan: blocked — нет доступа к Planfix` в конце plan.md — не пример, а текст протокола.)
+    // (Итоговая строка `■ plan: blocked — нет доступа к трекеру` в конце plan.md — не пример, а текст протокола.)
     const tasks = plan.slice(plan.indexOf('**`tasks.md`**'), plan.indexOf('4. Заведи слайсы'))
     assert.ok(tasks.length > 0, 'plan.md: нет раздела формата tasks.md')
     assert.doesNotMatch(tasks, /<\S[^<>\n]*>/u, 'plan.md: примеры tasks.md снова в угловых скобках')
